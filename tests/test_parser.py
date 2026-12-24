@@ -194,3 +194,46 @@ def test_parse_skill_raises_for_utf16_file(tmp_path: Path) -> None:
 
     with pytest.raises(SkillParseError, match="not valid UTF-8"):
         parse_skill_markdown_file(skill_md)
+
+
+@pytest.mark.parametrize("marker", ["`", "~"], ids=["backticks", "tildes"])
+def test_shorter_fences_and_info_strings_do_not_close_block(tmp_path: Path, marker: str) -> None:
+    skill_md = tmp_path / "SKILL.md"
+    other_marker = "~" if marker == "`" else "`"
+    skill_md.write_text(
+        f"{marker * 4}markdown\n{marker * 3}bash\necho inner\n{marker * 3}\n{other_marker * 5}\n"
+        f"{marker * 4}still-code\necho later\n{marker * 5}  \nAfter nested block\n",
+        encoding="utf-8",
+    )
+
+    parsed = parse_skill_markdown_file(skill_md)
+
+    assert all(field.in_code_block for field in parsed.fields[:-1])
+    assert all(field.field_source == "code_block" for field in parsed.fields[:-1])
+    assert parsed.fields[-1].value == "After nested block"
+    assert parsed.fields[-1].in_code_block is False
+    assert parsed.fields[-1].field_source == "prose"
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [pytest.param("```~", id="backtick-with-tilde-info"), pytest.param("~~~`", id="tilde-with-backtick-info")],
+)
+def test_fences_use_a_single_repeated_marker(tmp_path: Path, opening: str) -> None:
+    marker = opening[0]
+    skill_md = tmp_path / "SKILL.md"
+    skill_md.write_text(f"{opening}\n{marker * 2}\necho code\n{marker * 3}\nAfter\n", encoding="utf-8")
+
+    parsed = parse_skill_markdown_file(skill_md)
+
+    assert all(field.in_code_block for field in parsed.fields[:-1])
+    assert parsed.fields[-1].in_code_block is False
+
+
+def test_backticks_in_opening_info_do_not_start_fence(tmp_path: Path) -> None:
+    skill_md = tmp_path / "SKILL.md"
+    skill_md.write_text("```echo `command`\nAfter invalid opening\n", encoding="utf-8")
+
+    parsed = parse_skill_markdown_file(skill_md)
+
+    assert all(not field.in_code_block for field in parsed.fields)
