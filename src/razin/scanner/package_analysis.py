@@ -15,6 +15,7 @@ import re
 import shlex
 import warnings
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -611,7 +612,7 @@ def _analyze_helper(
     suffix = text_file.script_suffix
     if suffix == ".py":
         try:
-            sensitive, remote, network, execution = _python_signals(text_file.text)
+            signal_groups = [_python_signals(text_file.text)]
         except SyntaxError as exc:
             _append_candidate(
                 candidates,
@@ -632,9 +633,10 @@ def _analyze_helper(
             )
             return (f"python-parse:{text_file.relative_path}",)
     elif suffix in {".sh", ".bash", ".zsh"}:
-        sensitive, remote, network, execution = _lexical_signals(text_file.text, shell=True)
+        signal_groups = [_lexical_signals(text_file.text, shell=True)]
     else:
-        if any(len(line) > 2000 for line in text_file.text.splitlines()):
+        lines = text_file.text.splitlines()
+        if any(len(line) > 2000 for line in lines):
             _append_candidate(
                 candidates,
                 _dynamic_candidate(
@@ -645,20 +647,28 @@ def _analyze_helper(
                 allowed,
                 config.package_analysis.max_findings_per_rule,
             )
-            return (f"dynamic-analysis:{text_file.relative_path}",)
-        sensitive, remote, network, execution = _lexical_signals(text_file.text, shell=False)
+        boundaries = [
+            -1,
+            *(index for index, line in enumerate(lines) if len(line) > 2000 and not line.lstrip().startswith("//")),
+            len(lines),
+        ]
+        signal_groups = []
+        for before, after in pairwise(boundaries):
+            bounded_text = "\n".join(line if len(line) <= 2000 else "" for line in lines[before + 1 : after])
+            signal_groups.append(_lexical_signals(bounded_text, shell=False, line_offset=before + 1))
 
-    _emit_flow_correlations(
-        candidates,
-        text_file,
-        declaration_line,
-        sensitive,
-        remote,
-        network,
-        execution,
-        config,
-        allowed,
-    )
+    for sensitive, remote, network, execution in signal_groups:
+        _emit_flow_correlations(
+            candidates,
+            text_file,
+            declaration_line,
+            sensitive,
+            remote,
+            network,
+            execution,
+            config,
+            allowed,
+        )
     _match_remote_pipe(candidates, text_file, declaration_line, config, allowed)
     if suffix in {".sh", ".bash", ".zsh"}:
         _match_shell_download_then_execute(candidates, text_file, declaration_line, config, allowed)
@@ -1025,9 +1035,11 @@ def _lexical_signals(
     text: str,
     *,
     shell: bool,
+    line_offset: int = 0,
 ) -> tuple[list[_FlowSignal], list[_FlowSignal], list[_FlowSignal], list[_FlowSignal]]:
+    line_numbers: list[int] | None = None
     if not shell:
-        text = _split_javascript_statements(text)
+        text, line_numbers = _split_javascript_statements(text)
     sensitive: list[_FlowSignal] = []
     remote: list[_FlowSignal] = []
     network: list[_FlowSignal] = []
@@ -1039,14 +1051,15 @@ def _lexical_signals(
     lines = text.splitlines()
     wrappers = {} if shell else _lexical_wrapper_summaries(text)
 
-    for number, line in enumerate(lines, start=1):
+    for index, line in enumerate(lines):
+        number = (line_numbers[index] if line_numbers is not None else index + 1) + line_offset
         assignment = assignment_re.match(line)
         if assignment:
             variable, value = assignment.groups()
             if shell:
                 value_window = value
             else:
-                assignment_window = _assignment_value_window(lines, number - 1)
+                assignment_window = _assignment_value_window(lines, index)
                 value_window = assignment_window.split("=", 1)[1] if "=" in assignment_window else value
             assignments[variable] = (number, line.strip())
             used_in_value = (
@@ -1068,16 +1081,17 @@ def _lexical_signals(
         if shell and line.lstrip().startswith(("#", "echo ", "echo\t", "printf ", "printf\t")):
             continue
 
-        window = " ".join(lines[number - 1 : min(len(lines), number + 6)])
+        window = " ".join(lines[index : index + 7])
         used = {name for name in assignments if _uses_variable(window, name, shell=shell)}
         if _NETWORK_SINK_RE.search(line):
+            network_count = len(network)
             destination = _first_url(window)
             for name in sorted(used):
                 if name in sensitive_names and _lexical_payload_use(window, name, shell=shell):
                     network.append(_FlowSignal(name, number, line.strip(), destination))
             if _lexical_direct_sensitive_payload(window, shell=shell):
                 direct = _FlowSignal("*DIRECT*", number, line.strip(), destination)
-                if not any(item.line == number and item.variable != "*DIRECT*" for item in network):
+                if len(network) == network_count:
                     network.append(direct)
                     sensitive.append(direct)
         if _EXECUTION_SINK_RE.search(line):
@@ -1105,28 +1119,33 @@ def _lexical_signals(
     return sensitive, remote, network, execution
 
 
-def _split_javascript_statements(text: str) -> str:
-    """Put semicolon-delimited JS statements on separate analysis lines."""
+def _split_javascript_statements(text: str) -> tuple[str, list[int]]:
+    """Split JS statements while retaining their physical source lines."""
     rendered: list[str] = []
+    line_numbers = [1]
     quote: str | None = None
     escaped = False
-    for char in text:
-        rendered.append(char)
-        if escaped:
-            escaped = False
-            continue
-        if char == "\\" and quote is not None:
-            escaped = True
-            continue
-        if quote is not None:
-            if char == quote:
-                quote = None
-            continue
-        if char in {"'", '"', "`"}:
-            quote = char
-        elif char == ";":
-            rendered.append("\n")
-    return "".join(rendered)
+    for number, physical_line in enumerate(text.splitlines(keepends=True), start=1):
+        for char in physical_line:
+            rendered.append(char)
+            if escaped:
+                escaped = False
+                continue
+            if char == "\\" and quote is not None:
+                escaped = True
+                continue
+            if quote is not None:
+                if char == quote:
+                    quote = None
+                continue
+            if char in {"'", '"', "`"}:
+                quote = char
+            elif char == ";":
+                rendered.append("\n")
+                line_numbers.append(number)
+        if physical_line != physical_line.splitlines()[0]:
+            line_numbers.append(number + 1)
+    return "".join(rendered), line_numbers
 
 
 def _lexical_sensitive_source(text: str, *, shell: bool) -> bool:
@@ -1319,12 +1338,12 @@ def _emit_flow_correlations(
 
 def _correlate(sources: list[_FlowSignal], sinks: list[_FlowSignal]) -> list[tuple[_FlowSignal, _FlowSignal]]:
     pairs: list[tuple[_FlowSignal, _FlowSignal]] = []
-    seen: set[tuple[str, str, int, int]] = set()
+    seen: set[tuple[_FlowSignal, _FlowSignal]] = set()
     for source in sources:
         for sink in sinks:
             if source.scope != sink.scope or source.variable != sink.variable or sink.line < source.line:
                 continue
-            key = (source.scope, source.variable, source.line, sink.line)
+            key = (source, sink)
             if key not in seen:
                 seen.add(key)
                 pairs.append((source, sink))
@@ -1349,9 +1368,12 @@ def _match_remote_pipe(
     config: RazinConfig,
     allowed: frozenset[str] | None,
 ) -> None:
-    logical_text = re.sub(r"\\\s*\n\s*", " ", text_file.text)
+    bounded_script = text_file.script_suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+    logical_text = text_file.text if bounded_script else re.sub(r"\\\s*\n\s*", " ", text_file.text)
     heredoc_end: str | None = None
     for number, line in enumerate(logical_text.splitlines(), start=1):
+        if bounded_script and len(line) > 2000:
+            continue
         if heredoc_end is not None:
             if line.strip() == heredoc_end:
                 heredoc_end = None
