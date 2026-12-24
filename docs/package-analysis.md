@@ -39,6 +39,11 @@ unbounded output. Reaching a limit produces `INCOMPLETE_SCAN`; it does not make
 the package appear fully covered. Archives, binary executables, and unsupported source
 languages produce `DYNAMIC_ANALYSIS_REQUIRED`.
 
+A nested directory containing its own `SKILL.md` is analyzed as a separate
+package. Its subtree is excluded from the parent package, including helpers the
+parent references. The parent reports incomplete coverage with an
+`ignored-directory:<path>` reason, even when analysis-gap findings are disabled.
+
 `emit_inventory` is off by default so inventory alone does not change a package
 from `no-actionable-malicious-evidence` to `capability-only`. API callers can use the package analyzer's deterministic
 manifest and versioned coverage digest directly; enabling this setting also emits a

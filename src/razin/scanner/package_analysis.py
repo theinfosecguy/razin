@@ -441,6 +441,7 @@ def _bounded_package_paths(
         )
         filenames.sort()
         if current_path != root and "SKILL.md" in filenames:
+            ignored_directories.add(current_path.relative_to(root).as_posix())
             dirnames[:] = []
             continue
         for filename in filenames:
