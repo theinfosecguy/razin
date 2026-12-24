@@ -23,6 +23,7 @@ from razin.config import RazinConfig
 from razin.constants.package_analysis import (
     ANALYZED_SCRIPT_SUFFIXES,
     ARCHIVE_SUFFIXES,
+    HTTP_URL_RE,
     IGNORED_PACKAGE_DIRECTORIES,
     MANIFEST_FILENAMES,
     MEDIA_CONTAINER_TYPES,
@@ -34,10 +35,11 @@ from razin.constants.package_analysis import (
     UNSUPPORTED_BINARY_MAGIC_PREFIXES,
     UNSUPPORTED_EXECUTABLE_SUFFIXES,
     UNSUPPORTED_SOURCE_SUFFIXES,
+    URL_TRAILING_PUNCTUATION,
 )
 from razin.model import Evidence, FindingCandidate
+from razin.scanner.mutable_references import find_mutable_urls
 
-_URL_RE = re.compile(r"https?://[^\s<>()\[\]{}'\"`]+", re.IGNORECASE)
 _REMOTE_PIPE_RE = re.compile(
     r"\b(?:curl\b[^|\n]*|wget\b[^|\n]*)\|\s*(?:sudo\s+)?(?:ba)?sh\b",
     re.IGNORECASE,
@@ -563,7 +565,7 @@ def _manifest_digest(
 def _ignored_package_references(skill_text: str) -> tuple[str, ...]:
     ignored = "|".join(re.escape(name) for name in sorted(IGNORED_PACKAGE_DIRECTORIES))
     pattern = re.compile(rf"(?<![\w.-])((?:{ignored})/[A-Za-z0-9_./-]+)")
-    return tuple(sorted({match.group(1).rstrip(".,;:") for match in pattern.finditer(skill_text)}))
+    return tuple(sorted({match.group(1).rstrip(URL_TRAILING_PUNCTUATION) for match in pattern.finditer(skill_text)}))
 
 
 def _interpreter_suffix(command: str) -> str | None:
@@ -1175,8 +1177,8 @@ def _lexical_sensitive_source(text: str, *, shell: bool) -> bool:
 
 
 def _first_url(text: str) -> str | None:
-    match = _URL_RE.search(text)
-    return match.group(0).rstrip(".,;:") if match else None
+    match = HTTP_URL_RE.search(text)
+    return match.group(0).rstrip(URL_TRAILING_PUNCTUATION) if match else None
 
 
 def _lexical_execution_use(text: str, variable: str, *, shell: bool) -> bool:
@@ -1538,9 +1540,9 @@ def _match_known_text_iocs(
 
 
 def _domain_in_line(line: str, domain: str) -> bool:
-    for match in _URL_RE.finditer(line):
+    for match in HTTP_URL_RE.finditer(line):
         try:
-            host = (urlparse(match.group(0).rstrip(".,;:")).hostname or "").lower().rstrip(".")
+            host = (urlparse(match.group(0).rstrip(URL_TRAILING_PUNCTUATION)).hostname or "").lower().rstrip(".")
         except ValueError:
             continue
         if host == domain or host.endswith(f".{domain}"):
@@ -1555,6 +1557,7 @@ def _match_mutable_references(
     allowed: frozenset[str] | None,
 ) -> None:
     lines = text_file.text.splitlines()
+    mutable_urls = find_mutable_urls(text_file.text, executable=_is_executable_text(text_file))
     for number, line in enumerate(lines, start=1):
         clone = re.search(r"\bgit\s+clone\b", line, re.IGNORECASE) is not None
         pinned_checkout = False
@@ -1567,15 +1570,9 @@ def _match_mutable_references(
                 )
                 is not None
             )
-        mutable = clone and not pinned_checkout
-        matched_ref = "git clone without a subsequent full-SHA checkout" if mutable else None
-        for url_match in _URL_RE.finditer(line):
-            url = url_match.group(0).rstrip(".,;:")
-            if _is_mutable_remote_url(url):
-                mutable = True
-                matched_ref = url
-                break
-        if not mutable or matched_ref is None:
+        matched_ref = "git clone without a subsequent full-SHA checkout" if clone and not pinned_checkout else None
+        matched_ref = mutable_urls.get(number, matched_ref)
+        if matched_ref is None:
             continue
         _append_candidate(
             candidates,
@@ -1596,18 +1593,13 @@ def _match_mutable_references(
         )
 
 
-def _is_mutable_remote_url(url: str) -> bool:
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return False
-    host = (parsed.hostname or "").lower()
-    path = parsed.path.lower()
-    if host in {"raw.githubusercontent.com", "github.com"}:
-        return any(token in path for token in ("/main/", "/master/", "/refs/heads/", "/heads/"))
-    if host == "gitlab.com" or host.endswith(".gitlab.com"):
-        return "/-/raw/main/" in path or "/-/raw/master/" in path
-    return False
+def _is_executable_text(text_file: _TextFile) -> bool:
+    """Return True for source files and scripts, whether or not their language is analyzed."""
+    return (
+        text_file.script_suffix in ANALYZED_SCRIPT_SUFFIXES
+        or text_file.script_suffix in UNSUPPORTED_SOURCE_SUFFIXES
+        or text_file.text.startswith("#!")
+    )
 
 
 def _gap_candidate(skill_path: Path, relative: str, reason: str) -> FindingCandidate:

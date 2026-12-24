@@ -128,6 +128,9 @@ def _validate_entropy_check_match(match: dict[str, Any], source_path: str) -> No
         raise ConfigError(f"YAML rule at {source_path}: min_length must be a positive integer")
     if not isinstance(match["min_entropy"], (int, float)):
         raise ConfigError(f"YAML rule at {source_path}: min_entropy must be a number")
+    min_run_length = match.get("min_run_length", 1)
+    if isinstance(min_run_length, bool) or not isinstance(min_run_length, int) or min_run_length < 1:
+        raise ConfigError(f"YAML rule at {source_path}: min_run_length must be a positive integer")
 
 
 def _validate_url_domain_filter_match(match: dict[str, Any], source_path: str) -> None:

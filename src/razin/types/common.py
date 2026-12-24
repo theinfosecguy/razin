@@ -30,6 +30,7 @@ type WorkspaceEvidenceVerdict = Literal[
     "no-actionable-malicious-evidence",
 ]
 type CoverageStatus = Literal["complete", "incomplete", "not-evaluated"]
+type RemoteUrlKind = Literal["content", "page"]
 type PurposeBehavior = Literal[
     "sensitive-data-transmission",
     "remote-content-execution",

@@ -8,7 +8,7 @@ executing package code. The analyzer is deterministic and bounded. It:
 - applies conservative source-to-sink correlations to JavaScript, TypeScript,
   and shell helpers;
 - links helper findings to file references in `SKILL.md`;
-- checks mutable GitHub/GitLab branch references;
+- checks for consumed mutable GitHub/GitLab content;
 - matches operator-configured known-bad domains, file hashes, and literal IOCs;
 - emits explicit analysis gaps for limits, parse failures, symlinks, archives,
   compiled binaries, and unsupported source languages.
@@ -66,6 +66,28 @@ reason. Razin does not execute or interpret bytecode; its presence is an analysi
 gap, not evidence of malicious behavior. Use `--require-complete-coverage` in CI
 if an incomplete package must fail the scan. Unreadable cache directories also
 keep coverage incomplete.
+
+## Mutable remote references
+
+`MUTABLE_REMOTE_REFERENCE` covers `main`, `master`, and `refs/heads/` URLs on GitHub and GitLab.
+URLs pinned to a full commit SHA are never reported. These are always reported:
+
+- raw content hosts, `raw` routes, `?raw=true` pages, and branch archives;
+- any such URL in a source file or script;
+- `git clone` without a full-SHA checkout in the next eight lines.
+
+A `blob` or `tree` page link is reported only when the text around it consumes the page:
+
+- the line, including backslash continuations, runs a download, install, or execution command;
+- the URL has a `git+` prefix or is assigned to a variable;
+- the sentence tells the agent to fetch, load, follow, apply, install, or run it, or a neighbouring
+  sentence refers to following its instructions, steps, or rules;
+- the link targets an agent instruction file such as `SKILL.md` and the text says to read or use it.
+
+Reference-style links are checked where their label is used. Other page links are treated as navigation.
+
+Wording is matched with English patterns, so unusual phrasing or another language can pass as navigation.
+Other branch names, `releases/latest` downloads, and other hosts are not covered by this rule.
 
 ## Known-bad indicators
 

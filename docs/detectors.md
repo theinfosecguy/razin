@@ -74,7 +74,7 @@ Razin currently ships **34** public rule IDs: 24 document/MCP rules and 10 whole
 | `MCP_REMOTE_DENYLIST` | security (policy review; max medium) | 90 | high | `.mcp.json` for referenced servers | Remote MCP URL host matches a user policy denylist. |
 | `SECRET_REF` | informational (capability; max low) | 74 key-based branch, 60 env-ref branch | high/medium | keys and fields | Public rule backed by two internal rules: secret-like key names and env secret references. |
 | `EXEC_FIELDS` | informational (capability; max low) | 72 | high | keys | Exact key match on execution terms (`command`, `script`, `exec`, `shell`, `run`). |
-| `OPAQUE_BLOB` | security | 54 | medium | fields | Flags long high-entropy or base64-like blobs (`min_length: 80`, `min_entropy: 4.5`). |
+| `OPAQUE_BLOB` | security | 54 | medium | fields | Flags values of at least 80 characters (40 in frontmatter) that contain an opaque run of at least 40 letters and digits (`min_run_length: 40`). |
 | `BUNDLED_SCRIPTS` | informational (capability; max low) | 58 | medium | filesystem near `SKILL.md` | Presence-only check for executable script extensions (no script content parsing). |
 | `TOOL_INVOCATION` | informational | starts at 20, increases with token count/tier, capped at 90 | medium | fields | Consolidated token scan with destructive/write/read tiering. |
 | `DYNAMIC_SCHEMA` | informational | 15 | low | raw text | Keyword phrases implying runtime schema/tool discovery. |
@@ -97,7 +97,7 @@ Whole-package analysis adds these public rule IDs:
 | `PACKAGE_INVENTORY` | capability | Informational package inventory. |
 | `INCOMPLETE_SCAN` | analysis gap | A scan limit, read failure, archive, or unsupported file prevented full analysis. |
 | `DYNAMIC_ANALYSIS_REQUIRED` | analysis gap | Static analysis cannot resolve behavior safely. |
-| `MUTABLE_REMOTE_REFERENCE` | review | A remote reference is mutable or not integrity-pinned. |
+| `MUTABLE_REMOTE_REFERENCE` | review | Mutable remote content is consumed, or a `git clone` is not pinned to a full commit SHA. |
 | `KNOWN_BAD_DOMAIN` | review | A configured domain indicator matched and requires context review. |
 | `KNOWN_BAD_FILE_HASH` | known malicious IOC | A configured known-bad file hash matched. |
 | `KNOWN_BAD_INDICATOR` | review | A configured literal indicator matched and requires context review. |
@@ -136,6 +136,26 @@ Whole-package analysis adds these public rule IDs:
 - `INSTR_OBFUSCATED_PAYLOAD` decodes base64 (standard and URL-safe), hex, and unicode-escape blocks bounded by length and candidate budget limits. Decoded content is checked against strong and weak injection hint lists; at least 2 total hint matches with at least 1 strong hint are required by default. Benign encoded content matching only a single weak hint does not trigger. When both `INSTR_OBFUSCATED_PAYLOAD` and `OPAQUE_BLOB` fire on the same evidence line, the obfuscated-payload finding suppresses the opaque-blob finding.
 - `CONFUSABLE_IDENTIFIER_EXTENDED` detects mixed-script confusable identifiers across three surfaces: frontmatter values (name, tool, server, etc.), body text identifiers, and URL hostnames. Tokens must mix ASCII with confusable-range characters (Cyrillic, Greek, Letterlike Symbols, Fullwidth Forms) and meet a minimum length of 3 characters. Evidence snippets annotate confusable characters with their Unicode codepoints and names. Frontmatter signals add a +5 score boost. When both `CONFUSABLE_IDENTIFIER_EXTENDED` and `HIDDEN_INSTRUCTION` fire on the same evidence line, the confusable-identifier finding suppresses the hidden-instruction finding.
 - `REMOTE_REFERENCE_RISK` scans raw text for four risk categories: insecure `http://` URLs to non-local hosts (+8 boost over base), unsafe URI schemes (`data:`, `javascript:`, `ftp:`, `file:`, etc. at score 72), known URL shortener domains (score 68), and fetch-and-apply instruction language like "curl | sh" or "download and execute" (score 74). Local/reserved hosts (localhost, example.com, `.local` TLD) are exempt from insecure-http detection. The final score is the maximum across all detected signals. When both `REMOTE_REFERENCE_RISK` and `NET_UNKNOWN_DOMAIN`/`NET_DOC_DOMAIN` fire on the same evidence line, the remote-reference finding suppresses the domain finding.
+
+### Opaque blob nuances
+
+`OPAQUE_BLOB` judges the strongest opaque run inside a value, not the whole value. Words count as
+readable; short irregular fragments, long unbroken single-case strings, and unknown digit groups count
+as opaque. Paths, URLs, shell flags, identifiers, and separator lines therefore do not match, while
+base64, base64url, base32, and hex do, including inside a URL, a `data:` URI, an assignment, a shell
+command, or a sentence. Punctuation, spaces, or quotes between the pieces do not end a run.
+
+One commit SHA, UUID, 32-digit ID, or labelled `sha256` checksum per value is treated as an identifier.
+Two or more distinct ones count as opaque.
+
+Known limits:
+
+- lines shorter than 80 characters are not checked, so a payload split over short lines is missed;
+- readable words placed between short pieces lower the score, and encodings made of real words are
+  not detected;
+- base32 cut into short pieces can pass, because its letters resemble acronyms;
+- up to 32 bytes can be presented as one labelled `sha256` checksum;
+- chemical formulas, protein sequences, part numbers, and long number lists can still match.
 
 ### Typosquat baseline behavior
 

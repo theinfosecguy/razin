@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from re import Pattern
+
 PACKAGE_RULE_IDS: tuple[str, ...] = (
     "PACKAGE_SENSITIVE_NETWORK_FLOW",
     "PACKAGE_DATA_EXFILTRATION",
@@ -158,3 +161,6 @@ SUSPICIOUS_COLLECTION_DOMAINS: frozenset[str] = frozenset(
         "beeceptor.com",
     }
 )
+
+HTTP_URL_RE: Pattern[str] = re.compile(r"https?://[^\s<>()\[\]{}'\"`]+", re.IGNORECASE)
+URL_TRAILING_PUNCTUATION: str = ".,;:"

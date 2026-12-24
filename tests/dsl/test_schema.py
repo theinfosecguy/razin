@@ -157,3 +157,25 @@ def test_schema_rejects_invalid_rule_classification() -> None:
     rule["metadata"]["classification"] = "contextual"
     with pytest.raises(DslSchemaError, match="classification"):
         validate_rule(rule, "<test>")
+
+
+@pytest.mark.parametrize(
+    "min_run_length",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(True, id="boolean"),
+        pytest.param("40", id="string"),
+    ],
+)
+def test_schema_rejects_invalid_min_run_length(min_run_length: object) -> None:
+    """The opaque-run length of an entropy_check rule must be a positive integer."""
+    match = {"source": "fields", "strategy": "entropy_check", "min_run_length": min_run_length}
+    with pytest.raises(DslSchemaError, match="min_run_length"):
+        validate_rule(_minimal_rule(match=match), "test.yaml")
+
+
+def test_schema_accepts_optional_min_run_length() -> None:
+    """The option may be set or omitted."""
+    match = {"source": "fields", "strategy": "entropy_check"}
+    validate_rule(_minimal_rule(match=match), "test.yaml")
+    validate_rule(_minimal_rule(match={**match, "min_run_length": 32}), "test.yaml")

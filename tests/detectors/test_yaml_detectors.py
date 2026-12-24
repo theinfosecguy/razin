@@ -528,6 +528,32 @@ def test_yaml_schema_invalid_strategy() -> None:
         validate_yaml_rule(data, "test.yaml")
 
 
+@pytest.mark.parametrize(
+    "min_run_length",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(True, id="boolean"),
+        pytest.param("40", id="string"),
+    ],
+)
+def test_yaml_schema_rejects_invalid_min_run_length(min_run_length: object) -> None:
+    data = {
+        "rule_id": "TEST",
+        "version": 1,
+        "metadata": {"title": "t", "description": "d", "recommendation": "r", "confidence": "low"},
+        "scoring": {"base_score": 50},
+        "match": {
+            "source": "fields",
+            "strategy": "entropy_check",
+            "min_length": 10,
+            "min_entropy": 3.0,
+            "min_run_length": min_run_length,
+        },
+    }
+    with pytest.raises(ConfigError, match="min_run_length"):
+        validate_yaml_rule(data, "test.yaml")
+
+
 def test_yaml_schema_valid_rule_passes() -> None:
     data = {
         "rule_id": "VALID",

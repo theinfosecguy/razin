@@ -8,13 +8,12 @@ complex logic that must remain in Python while accepting YAML-tunable parameters
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 from urllib.parse import urlparse
 
 from razin.config import RazinConfig
-from razin.constants.detectors import URL_PATTERN
+from razin.constants.detectors import OPAQUE_MIN_RUN_LENGTH, URL_PATTERN
 from razin.detectors.common import (
     dedupe_candidates,
     extract_domain,
@@ -22,6 +21,7 @@ from razin.detectors.common import (
     is_allowlisted,
     normalize_url,
 )
+from razin.detectors.opaque_runs import contains_opaque_run
 from razin.model import Evidence, FindingCandidate, ParsedSkillDocument
 
 NEGATION_PREFIXES: tuple[str, ...] = (
@@ -154,8 +154,9 @@ def run_entropy_check(
     base_score: int,
     do_dedupe: bool,
 ) -> list[FindingCandidate]:
-    """Strategy: check field values for length, entropy, and base64 patterns."""
+    """Strategy: check long field values for an opaque run."""
     min_length: int = match_config.get("min_length", 80)
+    min_run_length: int = match_config.get("min_run_length", min(min_length, OPAQUE_MIN_RUN_LENGTH))
     min_entropy: float = match_config.get("min_entropy", 4.5)
     base64_pattern_str: str | None = match_config.get("base64_pattern")
     skip_prose: bool = match_config.get("skip_prose", False)
@@ -173,10 +174,12 @@ def run_entropy_check(
         if skip_prose and _looks_like_prose(value, prose_min_words):
             continue
 
-        entropy = _shannon_entropy(value)
-        looks_base64 = bool(base64_re.match(value)) if base64_re else False
-
-        if looks_base64 or entropy >= min_entropy:
+        if contains_opaque_run(
+            value,
+            min_run_length=min_run_length,
+            min_entropy=min_entropy,
+            encoded_pattern=base64_re,
+        ):
             findings.append(
                 FindingCandidate(
                     rule_id="",  # filled by caller
@@ -214,23 +217,6 @@ _URL_FILTERS: dict[str, Any] = {
 _DOMAIN_CHECKS: dict[str, Any] = {
     "not_mcp_allowlisted": _not_mcp_allowlisted,
 }
-
-
-def _shannon_entropy(value: str) -> float:
-    """Compute Shannon entropy for a string value."""
-    if not value:
-        return 0.0
-
-    counts: dict[str, int] = {}
-    for character in value:
-        counts[character] = counts.get(character, 0) + 1
-
-    entropy = 0.0
-    length = len(value)
-    for count in counts.values():
-        probability = count / length
-        entropy -= probability * math.log2(probability)
-    return entropy
 
 
 def _looks_like_prose(value: str, min_words: int = 3) -> bool:

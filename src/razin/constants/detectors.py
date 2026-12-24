@@ -127,7 +127,7 @@ ENV_REF_PATTERN: Pattern[str] = re.compile(
     r"(\$\{[A-Z0-9_]+\}|\$[A-Z_][A-Z0-9_]*|\{\{\s*secrets\.[^}]+\}\}|os\.getenv\()",
     re.IGNORECASE,
 )
-BASE64_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9+/=_-]{80,}$")
+BASE64_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9+/=_-]{40,}$")
 SECRET_PLACEHOLDER_VALUE_PATTERN: Pattern[str] = re.compile(
     r"(?:\byour[-_]|<\s*placeholder\s*>|\bchangeme\b|\btodo\b|\bxxx+\b|\breplace[-_])",
     re.IGNORECASE,
@@ -165,6 +165,40 @@ SCRIPT_FILE_EXTENSIONS: frozenset[str] = frozenset(
 OPAQUE_MIN_LENGTH: int = 80
 OPAQUE_LONG_LENGTH: int = 180
 OPAQUE_MIN_ENTROPY: float = 4.5
+
+# A shorter encoded run holds fewer than 30 bytes of base64.
+OPAQUE_MIN_RUN_LENGTH: int = 40
+
+# Identifiers of at most 20 bytes, plus SHA-256 checksums that are labelled as such.
+OPAQUE_UUID_PATTERN: str = r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
+OPAQUE_DIGEST_RE: Pattern[str] = re.compile(
+    r"(?<![0-9A-Za-z])"
+    r"(?:(?i:sha-?256)[^0-9A-Za-z]{1,8}(?P<checksum>[0-9A-Fa-f]{64})"
+    rf"|(?P<identifier>(?:0x)?[0-9A-Fa-f]{{40}}|[0-9A-Fa-f]{{32}}|{OPAQUE_UUID_PATTERN}))"
+    r"(?![0-9A-Za-z])"
+)
+OPAQUE_MAX_EXEMPT_DIGESTS: int = 1
+
+# Splits a value into UUIDs, unbroken alphanumeric segments and groups of other characters.
+OPAQUE_SEGMENT_RE: Pattern[str] = re.compile(
+    rf"(?<![0-9A-Za-z]){OPAQUE_UUID_PATTERN}(?![0-9A-Za-z])|[A-Za-z0-9]+|[^A-Za-z0-9]+"
+)
+
+# Splits a segment into camel-case words, acronyms and digit groups.
+OPAQUE_FRAGMENT_RE: Pattern[str] = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+
+# Symbols of the base64 and base64url alphabets do not interrupt an opaque run.
+OPAQUE_ENCODING_SYMBOLS: frozenset[str] = frozenset("+/=_-")
+OPAQUE_SEPARATOR_PENALTY: int = 1
+
+# Letter groups outside these limits, or without a vowel, do not read as words.
+OPAQUE_WORD_MIN_LENGTH: int = 3
+OPAQUE_WORD_MAX_LENGTH: int = 20
+OPAQUE_WORD_VOWELS: frozenset[str] = frozenset("aeiouy")
+
+# A segment longer than any word must be mostly camel-case words to stay readable.
+OPAQUE_LONG_SEGMENT_LENGTH: int = 24
+OPAQUE_MIN_WORD_SHARE: float = 0.6
 
 TYPOSQUAT_MAX_DISTANCE: int = 2
 TYPOSQUAT_MIN_NAME_LENGTH: int = 5
