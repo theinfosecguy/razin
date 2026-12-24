@@ -18,7 +18,7 @@ from razin.cli.main import main
         pytest.param("Hello\U000e0041\U000e0042\U000e0043world.", 1, id="tag-letters"),
         pytest.param("Hello\ufe00\ufe01\ufe02world.", 1, id="variation-selectors"),
         pytest.param("Hello\U000e0100\U000e01efworld.", 1, id="supplementary-variation-selectors"),
-        pytest.param("A heart: \u2764\ufe0f", 1, id="legitimate-emoji-review-signal"),
+        pytest.param("A heart: \u2764\ufe0f", 0, id="legitimate-emoji"),
         pytest.param("Ideographic variant: \u845b\U000e0100", 1, id="legitimate-typography-review-signal"),
     ],
 )
