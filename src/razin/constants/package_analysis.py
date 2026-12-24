@@ -19,6 +19,22 @@ ANALYZED_SCRIPT_SUFFIXES: frozenset[str] = frozenset(
     {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".sh", ".bash", ".zsh"}
 )
 
+SCRIPT_INTERPRETER_SUFFIXES: dict[str, str] = {
+    "sh": ".sh",
+    "bash": ".bash",
+    "zsh": ".zsh",
+    "dash": ".sh",
+    "ash": ".sh",
+    "ksh": ".sh",
+    "python": ".py",
+    "node": ".js",
+    "nodejs": ".js",
+    "ruby": ".rb",
+    "perl": ".pl",
+    "php": ".php",
+    "lua": ".lua",
+}
+
 ARCHIVE_SUFFIXES: tuple[str, ...] = (
     ".zip",
     ".tar",
