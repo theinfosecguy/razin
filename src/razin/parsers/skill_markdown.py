@@ -71,7 +71,7 @@ def parse_skill_markdown_file(path: Path) -> ParsedSkillDocument:
                 active_fence = None
         if not stripped:
             continue
-        key = _extract_key_from_line(stripped)
+        key = _extract_key_from_line(stripped, in_code_block=in_code_block)
         if in_code_block:
             source = "code_block"
         elif key is not None:
@@ -115,13 +115,15 @@ def _find_frontmatter_end(lines: list[str]) -> int | None:
     return None
 
 
-def _extract_key_from_line(line: str) -> str | None:
+def _extract_key_from_line(line: str, *, in_code_block: bool) -> str | None:
     match = KEY_LINE_PATTERN.match(line)
     if not match:
         return None
     key = match.group(1).strip()
     if not key:
         return None
+    if key.lower() == "run" and in_code_block:
+        return key
     if key.lower() in KEY_LINE_EXCLUDE:
         return None
     return key
