@@ -194,3 +194,20 @@ def test_parse_skill_raises_for_utf16_file(tmp_path: Path) -> None:
 
     with pytest.raises(SkillParseError, match="not valid UTF-8"):
         parse_skill_markdown_file(skill_md)
+
+
+@pytest.mark.parametrize("marker", ["```", "~~~"], ids=["backticks", "tildes"])
+@pytest.mark.parametrize("key", ["run", "RUN"], ids=["lowercase", "uppercase"])
+def test_run_keys_are_extracted_only_inside_code_fences(tmp_path: Path, marker: str, key: str) -> None:
+    skill_md = tmp_path / "SKILL.md"
+    skill_md.write_text(
+        f"{key}: echo prose\n{marker}yaml\n{key}: echo config\nnote: example\n{marker}\n{key}: echo prose again\n",
+        encoding="utf-8",
+    )
+
+    parsed = parse_skill_markdown_file(skill_md)
+
+    assert [(item.key, item.line) for item in parsed.keys] == [(key, 3)]
+    assert parsed.fields[0].field_source == "prose"
+    assert parsed.fields[2].field_source == "code_block"
+    assert parsed.fields[-1].field_source == "prose"

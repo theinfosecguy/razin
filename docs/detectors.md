@@ -119,6 +119,8 @@ Whole-package analysis adds these public rule IDs:
 - `SECRET_REF` merges two internal detectors into one public rule ID.
 - Secret key detector skips placeholder/template values to reduce false positives.
 - `EXEC_FIELDS` is key-name based and intentionally conservative.
+- `run:` keys are extracted inside fenced code blocks; prose `run:` lines remain
+  excluded to avoid treating narrative instructions as configuration.
 
 ### LLM threat detector nuances
 
