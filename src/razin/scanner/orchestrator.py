@@ -12,7 +12,6 @@ from pathlib import Path
 
 from razin.config import config_fingerprint, load_config, package_analysis_fingerprint
 from razin.constants.cache import CACHE_FILENAME
-from razin.constants.config import CONFIG_FILENAME
 from razin.constants.discovery import AUTO_TYPOSQUAT_BASELINE_MAX_SKILLS
 from razin.constants.engines import ENGINE_DSL
 from razin.constants.mcp import MCP_REMOTE_RULE_IDS
@@ -199,7 +198,7 @@ def scan_workspace(
             raise ConfigError(f"Output directory is not writable: {out} ({exc})") from exc
 
     config = load_config(root, config_path)
-    effective_config_path = config_path.resolve() if config_path is not None else root / CONFIG_FILENAME
+    config_exclusions = (config_path.resolve(),) if config_path is not None else ()
     if profile is not None and profile in VALID_PROFILES:
         config = replace(config, profile=profile)  # type: ignore[arg-type]
     if mcp_allowlist:
@@ -411,7 +410,7 @@ def scan_workspace(
             active_rule_ids=purpose_analysis_rule_ids,
             excluded_paths=(
                 *excluded_paths,
-                effective_config_path,
+                *config_exclusions,
                 *_generated_output_exclusions(
                     out,
                     path.parent,

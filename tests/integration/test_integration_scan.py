@@ -19,7 +19,7 @@ def test_scan_writes_reports_and_is_deterministic(tmp_path: Path, basic_repo_roo
     """Repeated scans over same fixture should produce stable outputs and cache hits."""
     out_root = tmp_path / "output"
 
-    first = scan_workspace(root=basic_repo_root, out=out_root)
+    first = scan_workspace(root=basic_repo_root, config_path=basic_repo_root / "razin.yaml", out=out_root)
     assert first.scanned_files >= 3
     assert first.total_findings >= 1
 
@@ -61,7 +61,7 @@ def test_scan_writes_reports_and_is_deterministic(tmp_path: Path, basic_repo_roo
     assert len(finding_ids) == len(set(finding_ids))
     assert first_summary_payload["finding_count"] >= 1
 
-    second = scan_workspace(root=basic_repo_root, out=out_root)
+    second = scan_workspace(root=basic_repo_root, config_path=basic_repo_root / "razin.yaml", out=out_root)
     assert second.cache_hits >= 1
 
     second_findings_payload = json.loads(risky_findings.read_text(encoding="utf-8"))
@@ -163,7 +163,7 @@ def test_scan_respects_config_rule_disable(tmp_path: Path, basic_repo_root: Path
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
     observed_rules = {finding.rule_id for finding in result.findings}
 
     assert "MCP_REQUIRED" not in observed_rules
@@ -194,7 +194,7 @@ def test_scan_only_rules_overrides_config_disable(tmp_path: Path, basic_repo_roo
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=root, only_rules=("MCP_REQUIRED",))
+    result = scan_workspace(root=root, config_path=root / "razin.yaml", only_rules=("MCP_REQUIRED",))
     observed_rules = {finding.rule_id for finding in result.findings}
 
     assert observed_rules == {"MCP_REQUIRED"}
@@ -215,7 +215,7 @@ def test_scan_respects_detectors_enabled_for_remote_rules(tmp_path: Path) -> Non
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
     rule_ids = {finding.rule_id for finding in result.findings}
 
     assert rule_ids == {"MCP_REQUIRED"}
@@ -235,7 +235,7 @@ def test_scan_respects_detectors_disabled_for_remote_rules(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
     rule_ids = {finding.rule_id for finding in result.findings}
 
     assert "MCP_REMOTE_NON_HTTPS" not in rule_ids
@@ -253,7 +253,7 @@ def test_scan_warns_for_unknown_detector_toggle_entries(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=tmp_path)
+    result = scan_workspace(root=tmp_path, config_path=tmp_path / "razin.yaml")
 
     assert any("UNKNOWN_ENABLED_RULE" in warning for warning in result.warnings)
     assert any("UNKNOWN_DISABLED_RULE" in warning for warning in result.warnings)
@@ -378,7 +378,7 @@ def test_scan_rule_override_applies_to_mcp_remote_rule(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
 
     remote_finding = next(finding for finding in result.findings if finding.rule_id == "MCP_REMOTE_RAW_IP")
     assert remote_finding.severity == "low"
@@ -441,7 +441,7 @@ def test_mcp_remote_denylist_suppresses_lower_priority_for_same_endpoint(tmp_pat
     )
     (root / "razin.yaml").write_text("mcp_denylist_domains:\n  - 8.8.8.8\n", encoding="utf-8")
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
     matches = [finding for finding in result.findings if finding.rule_id.startswith("MCP_REMOTE_")]
     ids = {finding.rule_id for finding in matches}
 
@@ -462,7 +462,7 @@ def test_mcp_remote_rules_ignore_unreferenced_servers(tmp_path: Path) -> None:
     )
     (root / "razin.yaml").write_text("mcp_denylist_domains:\n  - 8.8.8.8\n", encoding="utf-8")
 
-    result = scan_workspace(root=root)
+    result = scan_workspace(root=root, config_path=root / "razin.yaml")
     rule_ids = {finding.rule_id for finding in result.findings}
 
     assert "MCP_REMOTE_NON_HTTPS" not in rule_ids
@@ -611,7 +611,7 @@ def test_explicit_baseline_overrides_auto_derive(tmp_path: Path) -> None:
     )
     out = tmp_path / "out"
 
-    result = scan_workspace(root=root, out=out, no_cache=True, profile="strict")
+    result = scan_workspace(root=root, config_path=root / "razin.yaml", out=out, no_cache=True, profile="strict")
 
     typo_findings = [f for f in result.findings if f.rule_id == "TYPOSQUAT"]
     assert len(typo_findings) == 0

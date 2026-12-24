@@ -1,11 +1,18 @@
 # Configuration
 
-Razin reads config from `<root>/razin.yaml` by default.
-Override config path per run with `--config`.
+`razin scan` uses built-in defaults unless you explicitly pass a trusted config
+with `--config`. It never automatically loads `<root>/razin.yaml`: the scanned
+repository must not control detector selection, CI policy, or output paths.
 
 ```bash
 razin scan -r . -c ./configs/razin.yaml -o output/
 ```
+
+If you previously relied on automatic loading, add `--config ./razin.yaml` after
+reviewing and trusting that file. The Python `load_config` and `scan_workspace`
+APIs likewise require an explicit `config_path` to load custom policy.
+`razin validate-config -r .` still checks `<root>/razin.yaml` without applying it
+to a scan.
 
 ## Schema overview
 
@@ -176,7 +183,7 @@ quiet_mode:
   write_mode: overwrite
 ```
 
-CLI flags `--quiet-mode` and `--quiet-output` override config values for enablement and output path. Behavior fields (`include_warnings`, `include_summary`, `write_mode`) are always loaded from config when available.
+CLI flags `--quiet-mode` and `--quiet-output` override config values for enablement and output path. Behavior fields (`include_warnings`, `include_summary`, `write_mode`) are loaded from the trusted file selected with `--config`.
 
 ## `detectors`
 

@@ -21,10 +21,12 @@ def preflight_validate(
     *,
     rules_dir: Path | None = None,
     rule_files: tuple[Path, ...] | None = None,
+    use_root_config: bool = False,
 ) -> list[ValidationError]:
     """Run all preflight validation checks and return errors in deterministic order.
 
-    Returns an empty list when everything is valid.
+    Only explicit config is checked unless ``use_root_config`` is enabled for
+    the dedicated config-validation command.
     """
     errors: list[ValidationError] = []
     resolved_root = root.resolve()
@@ -40,6 +42,7 @@ def preflight_validate(
         return sort_errors(errors)
 
     config_explicit = config_path is not None
-    errors.extend(validate_config_file(root, config_path, config_explicit=config_explicit))
+    if config_explicit or use_root_config:
+        errors.extend(validate_config_file(root, config_path, config_explicit=config_explicit))
     errors.extend(validate_rule_sources(rules_dir=rules_dir, rule_files=rule_files))
     return sort_errors(errors)

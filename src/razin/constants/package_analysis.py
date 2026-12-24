@@ -19,6 +19,22 @@ ANALYZED_SCRIPT_SUFFIXES: frozenset[str] = frozenset(
     {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".sh", ".bash", ".zsh"}
 )
 
+SCRIPT_INTERPRETER_SUFFIXES: dict[str, str] = {
+    "sh": ".sh",
+    "bash": ".bash",
+    "zsh": ".zsh",
+    "dash": ".sh",
+    "ash": ".sh",
+    "ksh": ".sh",
+    "python": ".py",
+    "node": ".js",
+    "nodejs": ".js",
+    "ruby": ".rb",
+    "perl": ".pl",
+    "php": ".php",
+    "lua": ".lua",
+}
+
 ARCHIVE_SUFFIXES: tuple[str, ...] = (
     ".zip",
     ".tar",
@@ -101,7 +117,6 @@ IGNORED_PACKAGE_DIRECTORIES: frozenset[str] = frozenset(
         ".ruff_cache",
         ".tox",
         ".venv",
-        "__pycache__",
         "node_modules",
         "venv",
     }
@@ -131,7 +146,7 @@ DEFAULT_PACKAGE_MAX_DIRECTORIES: int = 128
 DEFAULT_PACKAGE_MAX_TOTAL_MB: int = 16
 DEFAULT_PACKAGE_MAX_FILE_MB: int = 2
 DEFAULT_PACKAGE_MAX_FINDINGS_PER_RULE: int = 20
-PACKAGE_COVERAGE_DIGEST_VERSION: int = 3
+PACKAGE_COVERAGE_DIGEST_VERSION: int = 4
 MAX_IOC_ENTRIES_PER_KIND: int = 256
 MAX_IOC_INDICATOR_LENGTH: int = 256
 SUSPICIOUS_COLLECTION_DOMAINS: frozenset[str] = frozenset(
