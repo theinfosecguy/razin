@@ -23,9 +23,12 @@ from razin.constants.package_analysis import (
     ARCHIVE_SUFFIXES,
     IGNORED_PACKAGE_DIRECTORIES,
     MANIFEST_FILENAMES,
+    MEDIA_CONTAINER_TYPES,
+    MEDIA_MAGIC_PREFIXES,
     PACKAGE_COVERAGE_DIGEST_VERSION,
     SUSPICIOUS_COLLECTION_DOMAINS,
     TEXT_SUFFIXES,
+    UNSUPPORTED_BINARY_MAGIC_PREFIXES,
     UNSUPPORTED_EXECUTABLE_SUFFIXES,
     UNSUPPORTED_SOURCE_SUFFIXES,
 )
@@ -232,7 +235,7 @@ def analyze_skill_package(
 
         text = _decode_text(data)
         if text is None:
-            if suffix not in _known_media_suffixes():
+            if not _matches_media_magic(suffix, data):
                 dynamic_members.add(relative)
                 _append_candidate(
                     candidates,
@@ -471,8 +474,14 @@ def _decode_text(data: bytes) -> str | None:
         return None
 
 
-def _known_media_suffixes() -> frozenset[str]:
-    return frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".mp3", ".mp4", ".mov"})
+def _matches_media_magic(suffix: str, data: bytes) -> bool:
+    if data.startswith(UNSUPPORTED_BINARY_MAGIC_PREFIXES):
+        return False
+    if suffix == ".webp":
+        return data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+    if suffix in MEDIA_CONTAINER_TYPES:
+        return data[4:8] in MEDIA_CONTAINER_TYPES[suffix]
+    return data.startswith(MEDIA_MAGIC_PREFIXES.get(suffix, ()))
 
 
 def _manifest_digest(
