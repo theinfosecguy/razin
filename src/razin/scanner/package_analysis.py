@@ -477,6 +477,7 @@ def _bounded_package_paths(
                 traversal_gaps[f"nested-skill-cache:{relative}"] = (
                     "Nested skill in a Python cache directory was not analyzed as part of this package."
                 )
+            ignored_directories.add(current_path.relative_to(root).as_posix())
             dirnames[:] = []
             continue
         for filename in filenames:
