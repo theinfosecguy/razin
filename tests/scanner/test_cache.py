@@ -76,3 +76,16 @@ def test_cache_invalidates_v2_payload(tmp_path: Path) -> None:
 
     assert loaded["version"] == CACHE_VERSION
     assert loaded["namespaces"] == {}
+
+
+def test_cache_invalidates_v5_package_findings(tmp_path: Path) -> None:
+    cache_path = tmp_path / ".razin-cache.json"
+    cache_path.write_text(
+        '{"version":5,"namespaces":{"prior":{"files":{}}}}',
+        encoding="utf-8",
+    )
+
+    loaded = load_cache(cache_path)
+
+    assert loaded["version"] == CACHE_VERSION
+    assert loaded["namespaces"] == {}

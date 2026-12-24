@@ -79,5 +79,13 @@ Recognized source files outside those languages, such as Go, Rust, Ruby, PHP,
 Java, Kotlin, Swift, PowerShell, Lua, Perl, and R, are explicitly reported as
 requiring additional analysis.
 
+JavaScript and TypeScript lines longer than 2,000 characters are omitted from
+helper behavior matching and produce `DYNAMIC_ANALYSIS_REQUIRED`. Other lines in
+the same helper still receive bounded analysis; the omitted lines keep coverage
+incomplete. Omitted executable or data lines reset lexical correlation, while
+whole-line `//` comments preserve correlation between bounded lines. Finding
+locations refer to physical source lines even when several statements share a
+line.
+
 Razin does not follow symlinks, unpack archives, emulate programs, make network
 requests, or run package installation hooks.
