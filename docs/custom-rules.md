@@ -80,6 +80,21 @@ The engine validates allowed `source` values and `strategy` values. In practice,
 | `frontmatter` | `frontmatter_check`, `typosquat_check` | frontmatter requirements and name similarity checks |
 | `file_system` | `bundled_scripts_check` | presence checks for bundled scripts |
 
+### `entropy_check` options
+
+`entropy_check` finds the strongest opaque run in each value and ignores readable words around it.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `min_length` | `80` | Shortest value to inspect. |
+| `min_run_length` | `40`, or `min_length` if smaller | Letters and digits the opaque run must contain. |
+| `base64_pattern` | none | Accept the run when this pattern matches its letters and digits. |
+| `min_entropy` | `4.5` | Otherwise accept the run at this Shannon entropy. |
+| `skip_prose` | `false` | Skip values with at least `prose_min_words` words. This also hides payloads in shell commands. |
+| `prose_min_words` | `3` | Word count used by `skip_prose`. |
+| `scan_frontmatter` | `false` | Also inspect frontmatter values. |
+| `frontmatter_min_length` | `min_length` | Shortest frontmatter value to inspect. |
+
 ## Minimal rule example
 
 ```yaml

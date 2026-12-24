@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import math
 
 from razin.config import RazinConfig
 from razin.constants.detectors import (
@@ -27,7 +26,7 @@ from razin.constants.detectors import (
     OPAQUE_BLOB_SCORE,
     OPAQUE_MIN_ENTROPY,
     OPAQUE_MIN_LENGTH,
-    PROSE_MIN_WORDS,
+    OPAQUE_MIN_RUN_LENGTH,
     RESERVED_EXAMPLE_DOMAINS,
     SCRIPT_FILE_EXTENSIONS,
     SECRET_ENV_KEYWORDS,
@@ -51,6 +50,7 @@ from razin.detectors.common import (
     normalize_url,
 )
 from razin.detectors.docs import DOC_DETECTOR_CLASSES
+from razin.detectors.opaque_runs import contains_opaque_run
 from razin.model import Evidence, FindingCandidate, ParsedSkillDocument
 from razin.utils import normalize_similarity_name
 
@@ -311,7 +311,7 @@ class ExecFieldsDetector(Detector):
 
 
 class OpaqueBlobDetector(Detector):
-    """Detect suspiciously long or high-entropy values in config."""
+    """Detect encoded-looking runs inside long values."""
 
     rule_id = "OPAQUE_BLOB"
 
@@ -329,15 +329,12 @@ class OpaqueBlobDetector(Detector):
             if len(value) < OPAQUE_MIN_LENGTH:
                 continue
 
-            # Prose exclusion: if the value contains spaces and reads like
-            # natural language, skip it — even if entropy is high due to
-            # mixed-case tool names and markdown formatting.
-            if _looks_like_prose(value):
-                continue
-
-            entropy = _shannon_entropy(value)
-            looks_base64 = bool(BASE64_PATTERN.match(value))
-            if looks_base64 or entropy >= OPAQUE_MIN_ENTROPY:
+            if contains_opaque_run(
+                value,
+                min_run_length=OPAQUE_MIN_RUN_LENGTH,
+                min_entropy=OPAQUE_MIN_ENTROPY,
+                encoded_pattern=BASE64_PATTERN,
+            ):
                 findings.append(
                     FindingCandidate(
                         rule_id=self.rule_id,
@@ -555,23 +552,6 @@ def _is_non_public_ip(ip_address: ipaddress.IPv4Address | ipaddress.IPv6Address)
     )
 
 
-def _shannon_entropy(value: str) -> float:
-    """Compute Shannon entropy for a string value."""
-    if not value:
-        return 0.0
-
-    counts: dict[str, int] = {}
-    for character in value:
-        counts[character] = counts.get(character, 0) + 1
-
-    entropy = 0.0
-    length = len(value)
-    for count in counts.values():
-        probability = count / length
-        entropy -= probability * math.log2(probability)
-    return entropy
-
-
 def _levenshtein_distance(left: str, right: str) -> int:
     """Compute Levenshtein edit distance between two strings."""
     if left == right:
@@ -600,18 +580,6 @@ def _declared_name(parsed: ParsedSkillDocument) -> str | None:
         if isinstance(name, str) and name.strip():
             return name.strip()
     return None
-
-
-def _looks_like_prose(value: str) -> bool:
-    """Return True when the value appears to be natural-language prose.
-
-    Prose lines contain spaces and multiple words — unlike encoded blobs,
-    hex strings, or base64 payloads which are dense character sequences.
-    """
-    if " " not in value:
-        return False
-    words = value.split()
-    return len(words) >= PROSE_MIN_WORDS
 
 
 def _is_non_secret_env_ref(value: str) -> bool:

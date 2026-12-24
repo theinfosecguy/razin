@@ -5,15 +5,15 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from razin.constants.detectors import PROSE_MIN_WORDS
+from razin.constants.detectors import OPAQUE_MIN_RUN_LENGTH, PROSE_MIN_WORDS
 from razin.detectors.common import dedupe_candidates, field_evidence
+from razin.detectors.opaque_runs import contains_opaque_run
 from razin.dsl.operations.shared import (
     extract_raw_ip_addresses,
     flatten_frontmatter,
     frontmatter_key_line,
     is_non_public_ip,
     looks_like_prose,
-    shannon_entropy,
 )
 from razin.model import Evidence, FindingCandidate
 from razin.types.dsl import EvalContext
@@ -66,8 +66,9 @@ def run_entropy_check(
     base_score: int,
     do_dedupe: bool,
 ) -> list[FindingCandidate]:
-    """Check field values for length, entropy, and base64 patterns."""
+    """Check long field and frontmatter values for an opaque run."""
     min_length: int = match_config.get("min_length", 80)
+    min_run_length: int = match_config.get("min_run_length", min(min_length, OPAQUE_MIN_RUN_LENGTH))
     min_entropy: float = match_config.get("min_entropy", 4.5)
     base64_pattern_str: str | None = match_config.get("base64_pattern")
     skip_prose: bool = match_config.get("skip_prose", False)
@@ -84,10 +85,12 @@ def run_entropy_check(
         if skip_prose and looks_like_prose(value, prose_min_words):
             continue
 
-        entropy = shannon_entropy(value)
-        looks_base64 = bool(base64_re.match(value)) if base64_re else False
-
-        if looks_base64 or entropy >= min_entropy:
+        if contains_opaque_run(
+            value,
+            min_run_length=min_run_length,
+            min_entropy=min_entropy,
+            encoded_pattern=base64_re,
+        ):
             findings.append(
                 FindingCandidate(
                     rule_id="",
@@ -109,10 +112,12 @@ def run_entropy_check(
             if skip_prose and looks_like_prose(stripped, prose_min_words):
                 continue
 
-            entropy = shannon_entropy(stripped)
-            looks_base64 = bool(base64_re.match(stripped)) if base64_re else False
-
-            if looks_base64 or entropy >= min_entropy:
+            if contains_opaque_run(
+                stripped,
+                min_run_length=min(min_run_length, fm_min_length),
+                min_entropy=min_entropy,
+                encoded_pattern=base64_re,
+            ):
                 fm_line = frontmatter_key_line(ctx.parsed.raw_text, dotted_key.split(".")[-1])
                 findings.append(
                     FindingCandidate(

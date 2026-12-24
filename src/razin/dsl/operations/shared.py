@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ipaddress
-import math
 import re
 from typing import Any
 
@@ -75,21 +74,6 @@ def is_non_public_ip(ip_addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
         or ip_addr.is_reserved
         or ip_addr.is_unspecified
     )
-
-
-def shannon_entropy(value: str) -> float:
-    """Compute the Shannon entropy of *value* in bits per character."""
-    if not value:
-        return 0.0
-    counts: dict[str, int] = {}
-    for ch in value:
-        counts[ch] = counts.get(ch, 0) + 1
-    entropy = 0.0
-    length = len(value)
-    for count in counts.values():
-        p = count / length
-        entropy -= p * math.log2(p)
-    return entropy
 
 
 def looks_like_prose(value: str, min_words: int = PROSE_MIN_WORDS) -> bool:

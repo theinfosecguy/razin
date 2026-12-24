@@ -110,6 +110,15 @@ def _validate_match(match: Any, path: str) -> None:
         raise DslSchemaError(
             f"{path}: match.strategy must be one of {sorted(VALID_STRATEGIES)}, got {match['strategy']!r}"
         )
+    if match["strategy"] == "entropy_check":
+        _validate_min_run_length(match, path)
+
+
+def _validate_min_run_length(match: dict[str, Any], path: str) -> None:
+    """Validate the optional opaque-run length of an entropy_check rule."""
+    min_run_length = match.get("min_run_length", 1)
+    if isinstance(min_run_length, bool) or not isinstance(min_run_length, int) or min_run_length < 1:
+        raise DslSchemaError(f"{path}: match.min_run_length must be a positive integer, got {min_run_length!r}")
 
 
 def _validate_profiles(profiles: Any, path: str) -> None:

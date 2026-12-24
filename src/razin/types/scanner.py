@@ -19,3 +19,13 @@ class McpRemoteEndpoint:
     is_ip: bool
     is_public_ip: bool
     evidence: Evidence
+
+
+@dataclass(frozen=True)
+class RemoteUrlOccurrence:
+    """Position of one mutable page URL, or of a Markdown label standing for it."""
+
+    line_index: int
+    start: int
+    end: int
+    url: str
