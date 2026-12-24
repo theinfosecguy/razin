@@ -110,6 +110,7 @@ Whole-package analysis adds these public rule IDs:
 ### MCP precedence and suppression
 
 - Remote MCP checks only evaluate servers actually referenced by `requires.mcp`.
+- `.mcp.json` supports UTF-8 with or without a leading byte order mark (BOM).
 - Remote MCP findings are collapsed to one highest-priority finding per endpoint:
   - `MCP_REMOTE_DENYLIST` > `MCP_REMOTE_RAW_IP` > `MCP_REMOTE_NON_HTTPS`
 - For overlapping evidence on the same line, low-value domain findings can be suppressed when `MCP_ENDPOINT` already covers that URL.

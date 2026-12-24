@@ -94,7 +94,7 @@ def parse_referenced_mcp_endpoints(
 ) -> list[McpRemoteEndpoint]:
     """Parse referenced MCP servers from `.mcp.json` and extract URL endpoints."""
     try:
-        raw_text = mcp_json_path.read_text(encoding="utf-8")
+        raw_text = mcp_json_path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise ValueError(f"unable to read file ({exc})") from exc
 
