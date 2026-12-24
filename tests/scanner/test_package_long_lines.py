@@ -100,7 +100,16 @@ def test_omitted_executable_line_separates_lexical_regions(
     assert "dynamic-analysis:helper.js" in result.coverage_markers
 
 
-def test_long_curl_comment_is_bounded_in_every_helper_pass() -> None:
+@pytest.mark.parametrize(
+    ("helper_name", "header"),
+    [
+        pytest.param("helper.js", "", id="javascript"),
+        pytest.param("helper.ts", "", id="typescript"),
+        pytest.param("helper", "#!/usr/bin/env node\n", id="extensionless-node"),
+        pytest.param("helper.txt", "#!/usr/bin/env node\n", id="text-node"),
+    ],
+)
+def test_long_curl_comment_is_bounded_in_every_helper_pass(helper_name: str, header: str) -> None:
     code = (
         "from pathlib import Path\n"
         "from tempfile import TemporaryDirectory\n"
@@ -111,7 +120,7 @@ def test_long_curl_comment_is_bounded_in_every_helper_pass() -> None:
         "    skill = root / 'SKILL.md'\n"
         "    text = '---\\nname: package-test\\n---\\nHelper.\\n'\n"
         "    skill.write_text(text)\n"
-        "    (root / 'helper.js').write_text('// ' + 'curl ' * 64000 + '\\n')\n"
+        f"    (root / {helper_name!r}).write_text({header!r} + '// ' + 'curl ' * 64000 + '\\n')\n"
         "    result = analyze_skill_package(skill_path=skill, skill_text=text, config=RazinConfig())\n"
         "    assert result.coverage_complete is False\n"
         "    assert [candidate.rule_id for candidate in result.candidates] == ['DYNAMIC_ANALYSIS_REQUIRED']\n"

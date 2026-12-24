@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import warnings
 from dataclasses import dataclass
 from itertools import pairwise
@@ -25,6 +26,7 @@ from razin.constants.package_analysis import (
     IGNORED_PACKAGE_DIRECTORIES,
     MANIFEST_FILENAMES,
     PACKAGE_COVERAGE_DIGEST_VERSION,
+    SCRIPT_INTERPRETER_SUFFIXES,
     SUSPICIOUS_COLLECTION_DOMAINS,
     TEXT_SUFFIXES,
     UNSUPPORTED_EXECUTABLE_SUFFIXES,
@@ -94,6 +96,7 @@ class _TextFile:
     relative_path: str
     text: str
     sha256: str
+    script_suffix: str
 
 
 @dataclass(frozen=True)
@@ -135,10 +138,11 @@ def analyze_skill_package(
     truncated_bytes = False
     truncated_directories = False
     dynamic_members: set[str] = set()
+    bytecode_members: set[str] = set()
     max_total_bytes = analysis.max_total_mb * 1024 * 1024
     max_file_bytes = analysis.max_file_mb * 1024 * 1024
 
-    paths, enumeration_truncated, truncated_directories, ignored_directories = _bounded_package_paths(
+    paths, enumeration_truncated, truncated_directories, ignored_directories, traversal_gaps = _bounded_package_paths(
         package_root,
         analysis.max_files,
         analysis.max_directories,
@@ -175,10 +179,6 @@ def analyze_skill_package(
             continue
 
         size = stat.st_size
-        if total_bytes + size > max_total_bytes:
-            truncated_bytes = True
-            break
-        total_bytes += size
         if size > max_file_bytes:
             manifest.append(PackageManifestEntry(relative, size, None, stat.st_mode & 0o7777))
             _append_candidate(
@@ -193,6 +193,11 @@ def analyze_skill_package(
             )
             continue
 
+        if total_bytes + size > max_total_bytes:
+            truncated_bytes = True
+            manifest.append(PackageManifestEntry(relative, size, None, stat.st_mode & 0o7777))
+            continue
+        total_bytes += size
         try:
             data = path.read_bytes()
         except OSError as exc:
@@ -222,10 +227,15 @@ def analyze_skill_package(
 
         suffix = path.suffix.lower()
         if suffix in UNSUPPORTED_EXECUTABLE_SUFFIXES:
-            dynamic_members.add(relative)
+            if suffix in {".pyc", ".pyo"}:
+                bytecode_members.add(relative)
+                reason = "Python bytecode is not statically analyzed and may be loaded instead of source."
+            else:
+                dynamic_members.add(relative)
+                reason = "Compiled executable content requires isolated dynamic analysis."
             _append_candidate(
                 candidates,
-                _dynamic_candidate(path, relative, "Compiled executable content requires isolated dynamic analysis."),
+                _dynamic_candidate(path, relative, reason),
                 allowed,
                 analysis.max_findings_per_rule,
             )
@@ -244,7 +254,10 @@ def analyze_skill_package(
                     analysis.max_findings_per_rule,
                 )
             continue
-        if suffix == "" and stat.st_mode & 0o111:
+        script_suffix = _script_suffix(path, relative, text, skill_text)
+        if script_suffix in ANALYZED_SCRIPT_SUFFIXES:
+            pass
+        elif suffix == "" and stat.st_mode & 0o111:
             dynamic_members.add(relative)
             _append_candidate(
                 candidates,
@@ -256,7 +269,11 @@ def analyze_skill_package(
                 allowed,
                 analysis.max_findings_per_rule,
             )
-        elif suffix in UNSUPPORTED_SOURCE_SUFFIXES or (suffix not in TEXT_SUFFIXES and stat.st_mode & 0o111):
+        elif (
+            text.startswith("#!")
+            or script_suffix in UNSUPPORTED_SOURCE_SUFFIXES
+            or (suffix not in TEXT_SUFFIXES and stat.st_mode & 0o111)
+        ):
             dynamic_members.add(relative)
             _append_candidate(
                 candidates,
@@ -264,7 +281,7 @@ def analyze_skill_package(
                 allowed,
                 analysis.max_findings_per_rule,
             )
-        text_files.append(_TextFile(path, relative, text, digest))
+        text_files.append(_TextFile(path, relative, text, digest, script_suffix))
 
     if truncated_files:
         _append_candidate(
@@ -283,7 +300,7 @@ def analyze_skill_package(
             _gap_candidate(
                 skill_path,
                 skill_path.name,
-                f"Package reading stopped at package_analysis.max_total_mb={analysis.max_total_mb}.",
+                f"Package members were skipped at package_analysis.max_total_mb={analysis.max_total_mb}.",
             ),
             allowed,
             analysis.max_findings_per_rule,
@@ -299,6 +316,13 @@ def analyze_skill_package(
             allowed,
             analysis.max_findings_per_rule,
         )
+    for marker, reason in traversal_gaps:
+        _append_candidate(
+            candidates,
+            _gap_candidate(skill_path, marker.split(":", 1)[1], reason),
+            allowed,
+            analysis.max_findings_per_rule,
+        )
 
     ignored_references = tuple(
         sorted(
@@ -311,7 +335,7 @@ def analyze_skill_package(
     dynamic_members.update(
         text_file.relative_path
         for text_file in text_files
-        if text_file.path.suffix.lower() in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+        if text_file.script_suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
         and any(len(line) > 2000 for line in text_file.text.splitlines())
     )
     for ignored_reference in ignored_references:
@@ -333,7 +357,7 @@ def analyze_skill_package(
     for text_file in text_files:
         _match_known_text_iocs(candidates, text_file, config, allowed)
         _match_mutable_references(candidates, text_file, config, allowed)
-        if text_file.path.suffix.lower() not in ANALYZED_SCRIPT_SUFFIXES:
+        if text_file.script_suffix not in ANALYZED_SCRIPT_SUFFIXES:
             continue
         analyzed_helpers += 1
         declaration_line = referenced.get(text_file.relative_path) or referenced.get(text_file.path.name)
@@ -349,7 +373,9 @@ def analyze_skill_package(
         if present
     ) + tuple(f"ignored-reference:{reference}" for reference in ignored_references)
     coverage_markers += tuple(f"ignored-directory:{path}" for path in ignored_directories)
+    coverage_markers += tuple(marker for marker, _ in traversal_gaps)
     coverage_markers += tuple(f"dynamic-analysis:{path}" for path in sorted(dynamic_members))
+    coverage_markers += tuple(f"python-bytecode:{path}" for path in sorted(bytecode_members))
     coverage_markers += tuple(sorted(helper_coverage_markers))
     coverage_markers += tuple(f"unhashed-member:{entry.path}" for entry in manifest if entry.sha256 is None)
     coverage_markers = tuple(sorted(set(coverage_markers)))
@@ -408,26 +434,41 @@ def _bounded_package_paths(
     max_files: int,
     max_directories: int,
     excluded_paths: tuple[Path, ...],
-) -> tuple[list[Path], bool, bool, tuple[str, ...]]:
+) -> tuple[list[Path], bool, bool, tuple[str, ...], tuple[tuple[str, str], ...]]:
     paths: list[Path] = []
     truncated = False
     directory_count = 0
     ignored_directories: set[str] = set()
+    traversal_gaps: dict[str, str] = {}
     excluded = tuple(
         path.resolve() for path in excluded_paths if path.resolve() != root.resolve() and _is_within(path, root)
     )
-    for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+
+    def onerror(error: OSError) -> None:
+        try:
+            relative = Path(error.filename).relative_to(root).as_posix() if error.filename else "."
+        except ValueError:
+            relative = "."
+        traversal_gaps[f"directory-read-error:{relative}"] = "Package directory could not be traversed."
+
+    for current, dirnames, filenames in os.walk(root, topdown=True, onerror=onerror, followlinks=False):
         current_path = Path(current)
         if any(_is_within(current_path, excluded_path) for excluded_path in excluded):
             dirnames[:] = []
             continue
         directory_count += 1
         if directory_count > max_directories:
-            return paths, truncated, True, tuple(sorted(ignored_directories))
+            return paths, truncated, True, tuple(sorted(ignored_directories)), tuple(sorted(traversal_gaps.items()))
         symlinked_dirs = sorted(name for name in dirnames if (current_path / name).is_symlink())
         paths.extend(current_path / name for name in symlinked_dirs)
         if len(paths) > max_files:
-            return paths[:max_files], True, False, tuple(sorted(ignored_directories))
+            return (
+                paths[:max_files],
+                True,
+                False,
+                tuple(sorted(ignored_directories)),
+                tuple(sorted(traversal_gaps.items())),
+            )
         ignored_directories.update(
             (current_path / name).relative_to(root).as_posix()
             for name in dirnames
@@ -442,6 +483,12 @@ def _bounded_package_paths(
         )
         filenames.sort()
         if current_path != root and "SKILL.md" in filenames:
+            if "__pycache__" in current_path.relative_to(root).parts:
+                relative = current_path.relative_to(root).as_posix()
+                traversal_gaps[f"nested-skill-cache:{relative}"] = (
+                    "Nested skill in a Python cache directory was not analyzed as part of this package."
+                )
+            ignored_directories.add(current_path.relative_to(root).as_posix())
             dirnames[:] = []
             continue
         for filename in filenames:
@@ -451,8 +498,14 @@ def _bounded_package_paths(
             paths.append(file_path)
             if len(paths) > max_files:
                 truncated = True
-                return paths[:max_files], truncated, False, tuple(sorted(ignored_directories))
-    return paths, truncated, False, tuple(sorted(ignored_directories))
+                return (
+                    paths[:max_files],
+                    truncated,
+                    False,
+                    tuple(sorted(ignored_directories)),
+                    tuple(sorted(traversal_gaps.items())),
+                )
+    return paths, truncated, False, tuple(sorted(ignored_directories)), tuple(sorted(traversal_gaps.items()))
 
 
 def _is_within(path: Path, parent: Path) -> bool:
@@ -504,10 +557,42 @@ def _ignored_package_references(skill_text: str) -> tuple[str, ...]:
     return tuple(sorted({match.group(1).rstrip(".,;:") for match in pattern.finditer(skill_text)}))
 
 
+def _interpreter_suffix(command: str) -> str | None:
+    name = Path(command).name
+    if re.fullmatch(r"python[0-9]+(?:\.[0-9]+)*", name):
+        name = "python"
+    return SCRIPT_INTERPRETER_SUFFIXES.get(name)
+
+
+def _script_suffix(path: Path, relative: str, text: str, skill_text: str) -> str:
+    extension = path.suffix.lower()
+    if extension in ANALYZED_SCRIPT_SUFFIXES:
+        return extension
+    if relative in skill_text:
+        invocation = (
+            r"(?<![\w./+-])(?P<interpreter>[\w./+-]+)\s+['\"]?(?:\./)?" + re.escape(relative) + r"(?=[\s`'\";)]|$)"
+        )
+        for match in re.finditer(invocation, skill_text):
+            suffix = _interpreter_suffix(match.group("interpreter"))
+            if suffix is not None:
+                return suffix
+    if text.startswith("#!"):
+        try:
+            command = shlex.split(text.partition("\n")[0][2:])
+        except ValueError:
+            return ""
+        if command and Path(command[0]).name == "env":
+            command = command[1:]
+            while command and (command[0] in {"-S", "--split-string"} or "=" in command[0]):
+                command = command[1:]
+        return (_interpreter_suffix(command[0]) or "") if command else ""
+    return extension
+
+
 def _referenced_helper_lines(skill_text: str, files: list[_TextFile]) -> dict[str, int]:
     references: dict[str, int] = {}
     helper_names = {
-        item.relative_path: item.path.name for item in files if item.path.suffix.lower() in ANALYZED_SCRIPT_SUFFIXES
+        item.relative_path: item.path.name for item in files if item.script_suffix in ANALYZED_SCRIPT_SUFFIXES
     }
     for number, line in enumerate(skill_text.splitlines(), start=1):
         for relative, basename in helper_names.items():
@@ -524,7 +609,7 @@ def _analyze_helper(
     config: RazinConfig,
     allowed: frozenset[str] | None,
 ) -> tuple[str, ...]:
-    suffix = text_file.path.suffix.lower()
+    suffix = text_file.script_suffix
     if suffix == ".py":
         try:
             signal_groups = [_python_signals(text_file.text)]
@@ -1283,7 +1368,7 @@ def _match_remote_pipe(
     config: RazinConfig,
     allowed: frozenset[str] | None,
 ) -> None:
-    bounded_script = text_file.path.suffix.lower() in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+    bounded_script = text_file.script_suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
     logical_text = text_file.text if bounded_script else re.sub(r"\\\s*\n\s*", " ", text_file.text)
     heredoc_end: str | None = None
     for number, line in enumerate(logical_text.splitlines(), start=1):
@@ -1293,7 +1378,7 @@ def _match_remote_pipe(
             if line.strip() == heredoc_end:
                 heredoc_end = None
             continue
-        if text_file.path.suffix.lower() in {".sh", ".bash", ".zsh"}:
+        if text_file.script_suffix in {".sh", ".bash", ".zsh"}:
             heredoc = re.search(
                 r"<<-?\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|<>]+))",
                 line,
@@ -1306,9 +1391,7 @@ def _match_remote_pipe(
         stripped = line.lstrip()
         if stripped.startswith(("#", "echo ", "echo\t", "printf ", "printf\t")):
             continue
-        if text_file.path.suffix.lower() not in {".sh", ".bash", ".zsh"} and any(
-            quote in line for quote in ("'", '"', "`")
-        ):
+        if text_file.script_suffix not in {".sh", ".bash", ".zsh"} and any(quote in line for quote in ("'", '"', "`")):
             continue
         declaration = f" SKILL.md references this helper on line {referenced_line}." if referenced_line else ""
         _append_candidate(
