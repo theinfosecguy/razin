@@ -5,14 +5,20 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from fnmatch import fnmatchcase
+from pathlib import Path, PurePath
 
 import yaml
 
-from razin.constants.discovery import SKILL_MARKDOWN_FILENAME, SKILL_NAME_DISAMBIGUATION_HASH_LENGTH
-from razin.utils import sanitize_output_name
+from razin.constants.discovery import (
+    GLOB_ANY_DEPTH,
+    GLOB_ANY_ENTRY,
+    SKILL_MARKDOWN_FILENAME,
+    SKILL_NAME_DISAMBIGUATION_HASH_LENGTH,
+)
+from razin.utils import is_skill_markdown_name, sanitize_output_name
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +49,7 @@ def discover_skill_files_with_issues(
     resolved_root = root.resolve()
 
     for pattern in skill_globs:
-        for path in root.glob(pattern):
-            if path.name != SKILL_MARKDOWN_FILENAME:
-                continue
+        for path in _iter_skill_entries(root, pattern):
             lexical_path = path.absolute()
             if path.is_symlink():
                 issues[lexical_path] = SkillDiscoveryIssue(
@@ -79,9 +83,59 @@ def discover_skill_files_with_issues(
                 continue
             discovered.add(path.resolve())
 
-    files = sorted(discovered, key=lambda path: _stable_path_key(path, resolved_root))
+    files = _drop_case_aliases(sorted(discovered, key=lambda path: _stable_path_key(path, resolved_root)))
     skipped = sorted(issues.values(), key=lambda issue: _stable_path_key(issue.path, resolved_root))
     return files, skipped
+
+
+def skill_markdown_files(directory: Path) -> tuple[Path, ...]:
+    """List the skill files directly inside *directory* by on-disk name, canonical spelling first."""
+    if not directory.is_dir():
+        return ()
+    matches = (path for path in directory.iterdir() if is_skill_markdown_name(path.name) and path.is_file())
+    return tuple(sorted(matches, key=lambda path: path.name))
+
+
+def _iter_skill_entries(root: Path, skill_glob: str) -> Iterator[Path]:
+    """Yield entries selected by *skill_glob* that have a skill file name in any letter case."""
+    entry_glob = _entry_glob(skill_glob)
+    if entry_glob is None:
+        return
+    for path in root.glob(entry_glob, case_sensitive=True):
+        if is_skill_markdown_name(path.name):
+            yield path
+
+
+def _entry_glob(skill_glob: str) -> str | None:
+    """Widen *skill_glob* to every entry in the directories that it selects.
+
+    Listing entries and comparing names afterwards gives one result, with
+    on-disk spelling, on case-sensitive and case-insensitive filesystems.
+    Returns None when the final component excludes skill file names.
+    """
+    path = PurePath(skill_glob)
+    if path.name == GLOB_ANY_DEPTH:
+        return str(path / GLOB_ANY_ENTRY)
+    if not fnmatchcase(SKILL_MARKDOWN_FILENAME.casefold(), path.name.casefold()):
+        return None
+    return str(path.parent / GLOB_ANY_ENTRY)
+
+
+def _drop_case_aliases(paths: Iterable[Path]) -> list[Path]:
+    """Keep one path per file when only the letter case of a parent directory differs.
+
+    Resolving a symbolic link keeps the spelling of its target, so a
+    case-insensitive filesystem can produce two paths for one file.
+    """
+    kept: list[Path] = []
+    kept_by_folded_path: dict[str, list[Path]] = {}
+    for path in paths:
+        candidates = kept_by_folded_path.setdefault(str(path).casefold(), [])
+        if any(path.name == other.name and path.parent.samefile(other.parent) for other in candidates):
+            continue
+        candidates.append(path)
+        kept.append(path)
+    return kept
 
 
 def derive_skill_name(file_path: Path, root: Path, *, declared_name: str | None = None) -> str:
@@ -161,7 +215,7 @@ def assign_unique_issue_names(
 
 
 def _nearest_skill_folder_name(file_path: Path) -> str | None:
-    if file_path.name == SKILL_MARKDOWN_FILENAME:
+    if is_skill_markdown_name(file_path.name):
         return file_path.parent.name
     return None
 

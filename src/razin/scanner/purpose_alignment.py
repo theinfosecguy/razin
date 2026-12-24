@@ -32,6 +32,7 @@ from razin.types import (
     PurposeAlignmentVerdict,
     PurposeBehavior,
 )
+from razin.utils import is_skill_markdown_name
 
 PURPOSE_ALIGNMENT_SCHEMA_VERSION = "1.0"
 PURPOSE_ALIGNMENT_EXTRACTOR_VERSION = "1.0"
@@ -438,7 +439,7 @@ def has_potential_executable_implementation(
         return True
     for raw_path, mode in package_members:
         candidate = Path(raw_path)
-        if candidate.name.lower() == "skill.md":
+        if is_skill_markdown_name(candidate.name):
             continue
         if mode is not None and mode & 0o111:
             return True

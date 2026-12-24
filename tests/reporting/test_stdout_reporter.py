@@ -545,3 +545,29 @@ def test_grouped_severity_uses_profile_thresholds() -> None:
     ).render()
     assert "level=low" in output
     assert "level=high" not in output
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "aggregate_min_rule_score", "expected"),
+    [
+        pytest.param(1, 40, "FAIL (nothing was scanned: no skill found)", id="blocking"),
+        pytest.param(0, 40, "NOT SCANNED (no skill found)", id="allowed"),
+        pytest.param(0, 101, "NOT SCANNED (no skill found; audit profile is non-blocking)", id="audit"),
+    ],
+)
+@pytest.mark.parametrize("fail_on", [None, "high"], ids=["ungated", "gated"])
+def test_empty_scan_verdict_never_says_pass(
+    exit_code: int, aggregate_min_rule_score: int, expected: str, fail_on: Severity | None
+) -> None:
+    """An empty scan always shows a verdict, with or without fail flags."""
+    result = _make_result(
+        scanned_files=0,
+        total_findings=0,
+        counts={"high": 0, "medium": 0, "low": 0},
+        aggregate_min_rule_score=aggregate_min_rule_score,
+    )
+
+    output = StdoutReporter(result, color=False, fail_on=fail_on, exit_code=exit_code).render()
+
+    assert f"Verdict     {expected}" in output
+    assert "PASS" not in output

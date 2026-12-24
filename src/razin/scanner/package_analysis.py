@@ -39,6 +39,7 @@ from razin.constants.package_analysis import (
 )
 from razin.model import Evidence, FindingCandidate
 from razin.scanner.mutable_references import find_mutable_urls
+from razin.utils import is_skill_markdown_name
 
 _REMOTE_PIPE_RE = re.compile(
     r"\b(?:curl\b[^|\n]*|wget\b[^|\n]*)\|\s*(?:sudo\s+)?(?:ba)?sh\b",
@@ -487,7 +488,7 @@ def _bounded_package_paths(
             and not any(_is_within(current_path / name, excluded_path) for excluded_path in excluded)
         )
         filenames.sort()
-        if current_path != root and "SKILL.md" in filenames:
+        if current_path != root and any(is_skill_markdown_name(name) for name in filenames):
             if "__pycache__" in current_path.relative_to(root).parts:
                 relative = current_path.relative_to(root).as_posix()
                 traversal_gaps[f"nested-skill-cache:{relative}"] = (

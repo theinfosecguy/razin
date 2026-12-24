@@ -8,6 +8,7 @@ from razin.constants.detectors import SCRIPT_FILE_EXTENSIONS
 from razin.constants.parsing import SNIPPET_MAX_LENGTH
 from razin.model import Evidence, FindingCandidate
 from razin.types.dsl import EvalContext
+from razin.utils import is_skill_markdown_name
 
 
 def run_bundled_scripts_check(
@@ -27,7 +28,7 @@ def run_bundled_scripts_check(
     for path in skill_dir.rglob("*"):
         if not path.is_file():
             continue
-        if path.name == "SKILL.md":
+        if is_skill_markdown_name(path.name):
             continue
         if path.suffix.lower() in extensions:
             try:

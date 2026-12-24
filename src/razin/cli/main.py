@@ -9,10 +9,12 @@ from pathlib import Path
 
 from razin import __version__
 from razin.cli.domain_analysis import build_dominant_domain_hints
+from razin.cli.empty_scan import empty_scan_message
 from razin.cli.handlers import evaluate_fail_thresholds, handle_init, handle_validate_config
 from razin.cli.sandbox import handle_sandbox, register_sandbox_parser
 from razin.config.loader import load_config
 from razin.constants.branding import CLI_DESCRIPTION
+from razin.constants.config import DEFAULT_SKILL_GLOBS
 from razin.constants.reporting import VALID_OUTPUT_FORMATS
 from razin.exceptions import ConfigError, RazinError
 from razin.exceptions.validation import format_errors
@@ -132,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--require-complete-coverage",
         action="store_true",
         help="Exit 1 unless workspace scan coverage is complete (for CI gating)",
+    )
+    scan.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="Exit 0 when no skill is found (default: exit 1); does not satisfy --require-complete-coverage",
     )
     scan.add_argument(
         "--min-severity",
@@ -346,7 +353,17 @@ def main(argv: list[str] | None = None) -> int:
         fail_on=args.fail_on,
         fail_on_score=args.fail_on_score,
         require_complete_coverage=args.require_complete_coverage,
+        allow_empty=args.allow_empty,
     )
+
+    if result.is_empty:
+        message = empty_scan_message(
+            root=args.root,
+            skill_globs=user_config.skill_globs if user_config is not None else DEFAULT_SKILL_GLOBS,
+            exit_code=exit_code,
+            require_complete_coverage=args.require_complete_coverage,
+        )
+        print(message, file=sys.stderr)
 
     if quiet_enabled:
         write_quiet_output(

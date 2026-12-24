@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from razin.constants.discovery import SKILL_NAME_FALLBACK
+from razin.constants.discovery import SKILL_MARKDOWN_FILENAME, SKILL_NAME_FALLBACK
 from razin.constants.naming import (
     COLLAPSE_DASH_PATTERN,
     NON_ALNUM_DASH_PATTERN,
@@ -17,6 +17,11 @@ def sanitize_output_name(raw_name: str) -> str:
     normalized = COLLAPSE_DASH_PATTERN.sub("-", normalized)
     normalized = normalized.strip("-._")
     return normalized or SKILL_NAME_FALLBACK
+
+
+def is_skill_markdown_name(name: str) -> bool:
+    """Return True when a file name is ``SKILL.md`` in any letter case."""
+    return name.casefold() == SKILL_MARKDOWN_FILENAME.casefold()
 
 
 def normalize_similarity_name(name: str) -> str:

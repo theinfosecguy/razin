@@ -387,7 +387,7 @@ def test_main_no_stdout_flag(mock_scan: MagicMock, capsys: pytest.CaptureFixture
 @patch("razin.cli.main.scan_workspace")
 def test_main_passes_rule_source_arguments(mock_scan: MagicMock, _mock_validate: MagicMock) -> None:
     mock_scan.return_value = ScanResult(
-        scanned_files=0,
+        scanned_files=1,
         total_findings=0,
         aggregate_score=0,
         aggregate_severity="low",
@@ -472,7 +472,7 @@ def test_build_parser_security_only_flag(tmp_path: Path) -> None:
 def test_main_passes_output_filter_flags(mock_scan: MagicMock, _mock_validate: MagicMock) -> None:
     """scan_workspace receives --min-severity and --security-only values."""
     mock_scan.return_value = ScanResult(
-        scanned_files=0,
+        scanned_files=1,
         total_findings=0,
         aggregate_score=0,
         aggregate_severity="low",
@@ -507,7 +507,7 @@ def test_main_passes_output_filter_flags(mock_scan: MagicMock, _mock_validate: M
 def test_main_passes_disable_rule_flags(mock_scan: MagicMock, _mock_validate: MagicMock) -> None:
     """scan_workspace receives disable/only rule controls from CLI."""
     mock_scan.return_value = ScanResult(
-        scanned_files=0,
+        scanned_files=1,
         total_findings=0,
         aggregate_score=0,
         aggregate_severity="low",

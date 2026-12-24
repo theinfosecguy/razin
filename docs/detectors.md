@@ -16,7 +16,7 @@ razin scan -r . --group-by rule
 
 For each discovered `SKILL.md` file, Razin:
 
-1. Discovers `SKILL.md` files and records oversized or unreadable matches as analysis gaps.
+1. Discovers `SKILL.md` files (in any letter case) and records oversized or unreadable matches as analysis gaps.
 1. Hashes the package and analyzes supported helper scripts without executing them.
 1. Parses frontmatter, body text, fields, and keys.
 1. Runs all loaded DSL rules and emits `FindingCandidate` objects.

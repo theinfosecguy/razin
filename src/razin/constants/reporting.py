@@ -42,6 +42,22 @@ SARIF_SEVERITY_MAP: dict[str, str] = {
     "low": "note",
 }
 
+# Wording for scans that found no skill. It must never read as a pass.
+EMPTY_SCAN_FAILURE_LABEL: str = "Scan error"
+EMPTY_SCAN_WARNING_LABEL: str = "warning"
+EMPTY_SCAN_MESSAGE: str = (
+    "{label}: nothing was scanned. No SKILL.md file (in any letter case) was found under {root} "
+    "with skill globs: {globs}. {hint}"
+)
+EMPTY_SCAN_FAILURE_HINT: str = "Check --root and skill_globs, or pass --allow-empty if an empty workspace is expected."
+EMPTY_SCAN_COVERAGE_HINT: str = (
+    "Check --root and skill_globs. --require-complete-coverage fails for an empty scan, even with --allow-empty."
+)
+EMPTY_SCAN_NON_BLOCKING_HINT: str = "Exit code 0 does not mean that a skill was checked. Check --root and skill_globs."
+EMPTY_SCAN_VERDICT_FAIL: str = "FAIL (nothing was scanned: no skill found)"
+EMPTY_SCAN_VERDICT_ALLOWED: str = "NOT SCANNED (no skill found)"
+EMPTY_SCAN_VERDICT_AUDIT: str = "NOT SCANNED (no skill found; audit profile is non-blocking)"
+
 # ANSI escape codes for terminal colouring.
 ANSI_RESET: str = "\033[0m"
 ANSI_BOLD: str = "\033[1m"

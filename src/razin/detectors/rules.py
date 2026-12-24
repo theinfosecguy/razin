@@ -52,7 +52,7 @@ from razin.detectors.common import (
 from razin.detectors.docs import DOC_DETECTOR_CLASSES
 from razin.detectors.opaque_runs import contains_opaque_run
 from razin.model import Evidence, FindingCandidate, ParsedSkillDocument
-from razin.utils import normalize_similarity_name
+from razin.utils import is_skill_markdown_name, normalize_similarity_name
 
 logger = logging.getLogger(__name__)
 
@@ -418,7 +418,7 @@ class BundledScriptsDetector(Detector):
         for path in skill_dir.rglob("*"):
             if not path.is_file():
                 continue
-            if path.name == "SKILL.md":
+            if is_skill_markdown_name(path.name):
                 continue
             if path.suffix.lower() in SCRIPT_FILE_EXTENSIONS:
                 try:

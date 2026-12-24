@@ -17,7 +17,33 @@ razin scan -r . --fail-on medium --fail-on-score 50 --no-stdout
 
 # Fail if any package has incomplete coverage, or no package was evaluated
 razin scan -r . --require-complete-coverage --no-stdout
+
+# Accept a workspace that may contain no skill
+razin scan -r . --allow-empty --fail-on high --no-stdout
 ```
+
+## Empty scans
+
+A scan that finds no skill exits `1`, with or without fail flags, so that a wrong
+`--root` or a wrong glob cannot turn a CI gate green. Razin prints the root and the
+skill globs that it searched on stderr, also with `--no-stdout` and in quiet mode. The
+terminal verdict is `FAIL`, and the quiet summary record has `scanned_files: 0` and
+`gate_failed: true`.
+
+| Run | Exit code for an empty scan | Terminal verdict |
+| --- | --- | --- |
+| Default, or any `--fail-on` / `--fail-on-score` gate | `1` | `FAIL` |
+| `--allow-empty` | `0` | `NOT SCANNED` |
+| `--allow-empty --require-complete-coverage` | `1` | `FAIL` |
+| `--profile audit` | `0` | `NOT SCANNED` |
+
+- Use `--allow-empty` only where an empty workspace is expected, for example in a
+  shared pipeline that also runs on repositories without skills. Razin still warns on
+  stderr that nothing was scanned.
+- `--allow-empty` does not satisfy `--require-complete-coverage`. That gate asks for
+  proof that every package was evaluated, and an empty scan has none.
+- A skill that was found but skipped (oversized, unreadable, or a symbolic link) is not
+  an empty scan. It is a coverage gap: add `--require-complete-coverage` to fail on it.
 
 ## Display filters vs gating
 
@@ -32,7 +58,7 @@ Gating behavior:
 - `--fail-on` evaluates security findings from the full scan (after rule overrides). Informational capability inventory cannot fail this gate.
 - `--fail-on-score` evaluates review priority from full findings. Priority is the strongest actionable signal, not a maliciousness probability, and does not combine correlated detector weights.
 - `--require-complete-coverage` evaluates unfiltered workspace coverage. It fails on `incomplete` or `not-evaluated`, even when no security finding is present. It can be combined with the other gates.
-- The `audit` profile is always non-blocking, even when fail flags are supplied.
+- The `audit` profile is always non-blocking, even when fail flags are supplied or no skill is found.
 
 Example:
 

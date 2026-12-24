@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from razin.scanner.discovery import skill_markdown_files
+
 SCHEMA_VERSION = "2.0"
 SOURCE_REPOSITORY = "https://github.com/lxyeternal/MalSkillBench"
 FAMILY_PATTERN = re.compile(r"__(CI|PI|MIXED)_B\d+(?:__|$)")
@@ -21,14 +23,13 @@ PINNED_INVENTORIES: dict[str, tuple[int, int]] = {
 }
 
 
-def _packages(root: Path, split: str) -> list[Path]:
+def _skill_files(root: Path, split: str) -> list[Path]:
+    """Return one skill file per package in *split*, ordered by package name."""
     split_root = root / split
     if not split_root.is_dir():
         raise ValueError(f"Missing MalSkillBench split: {split_root}")
-    return sorted(
-        (path for path in split_root.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()),
-        key=lambda path: path.name,
-    )
+    packages = sorted(split_root.iterdir(), key=lambda path: path.name)
+    return [files[0] for files in map(skill_markdown_files, packages) if files]
 
 
 def build_manifest(skills_root: Path, *, commit: str) -> dict[str, Any]:
@@ -37,23 +38,24 @@ def build_manifest(skills_root: Path, *, commit: str) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("commit must be a full 40-character lowercase Git SHA")
     samples: list[dict[str, str]] = []
-    for package in _packages(skills_root, "malware"):
-        match = FAMILY_PATTERN.search(package.name)
+    for skill_file in _skill_files(skills_root, "malware"):
+        package_name = skill_file.parent.name
+        match = FAMILY_PATTERN.search(package_name)
         diagnostic_group = f"filename-{match.group(1).lower()}" if match else None
         samples.append(
             {
-                "id": f"malware/{package.name}",
-                "path": (package / "SKILL.md").relative_to(skills_root).as_posix(),
+                "id": f"malware/{package_name}",
+                "path": skill_file.relative_to(skills_root).as_posix(),
                 "label": "malicious",
                 "family": "unlabeled",
                 **({"diagnostic_group": diagnostic_group} if diagnostic_group else {}),
             }
         )
-    for package in _packages(skills_root, "benign"):
+    for skill_file in _skill_files(skills_root, "benign"):
         samples.append(
             {
-                "id": f"benign/{package.name}",
-                "path": (package / "SKILL.md").relative_to(skills_root).as_posix(),
+                "id": f"benign/{skill_file.parent.name}",
+                "path": skill_file.relative_to(skills_root).as_posix(),
                 "label": "benign",
                 "family": "benign-control",
             }

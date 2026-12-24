@@ -376,3 +376,57 @@ def test_malskillbench_manifest_marks_filename_hints_as_diagnostics(tmp_path: Pa
         "commit": "a" * 40,
         "license": "academic-research-only",
     }
+
+
+def _write_single_sample_corpus(tmp_path: Path, *, filename: str, sample_path: str) -> Path:
+    """Create a one-package corpus and return its manifest path."""
+    package = tmp_path / "corpus" / "case"
+    package.mkdir(parents=True)
+    (package / filename).write_text("---\nname: case\n---\nPrint a greeting.\n", encoding="utf-8")
+    manifest = {
+        "schema_version": "2.0",
+        "name": "case-test",
+        "corpus_root": "corpus",
+        "samples": [{"id": "case", "path": sample_path, "label": "benign", "family": "control"}],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path
+
+
+@pytest.mark.parametrize("sample_path", ["case", "case/skill.md"], ids=["directory", "file"])
+def test_evaluate_accepts_lower_case_skill_file(tmp_path: Path, sample_path: str) -> None:
+    """Manifest samples resolve to the on-disk skill file in any letter case."""
+    report = evaluate(_write_single_sample_corpus(tmp_path, filename="skill.md", sample_path=sample_path))
+
+    assert report["samples"][0]["path"] == "case/skill.md"
+    assert report["samples"][0]["incomplete"] is False
+
+
+@pytest.mark.parametrize(
+    ("filename", "sample_path"),
+    [
+        pytest.param("README.md", "case", id="directory-without-skill"),
+        pytest.param("README.md", "case/README.md", id="other-file"),
+        pytest.param("skill.md", "case/SKILL.md", id="misspelled-file"),
+        pytest.param("skill.md", "missing", id="missing-package"),
+    ],
+)
+def test_evaluate_rejects_a_path_that_is_not_a_skill_file(tmp_path: Path, filename: str, sample_path: str) -> None:
+    """Invalid samples fail in the same way on every filesystem."""
+    manifest_path = _write_single_sample_corpus(tmp_path, filename=filename, sample_path=sample_path)
+
+    with pytest.raises(BenchmarkError, match="does not resolve to a SKILL.md file"):
+        evaluate(manifest_path)
+
+
+def test_malskillbench_manifest_uses_on_disk_skill_spelling(tmp_path: Path) -> None:
+    """The manifest builder lists a lower-case skill file by its real name."""
+    for split in ("malware", "benign"):
+        package = tmp_path / split / "case"
+        package.mkdir(parents=True)
+        (package / "skill.md").write_text("---\nname: case\n---\n", encoding="utf-8")
+
+    manifest = build_manifest(tmp_path, commit="a" * 40)
+
+    assert [sample["path"] for sample in manifest["samples"]] == ["malware/case/skill.md", "benign/case/skill.md"]
