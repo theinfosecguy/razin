@@ -24,6 +24,10 @@ For each discovered `SKILL.md` file, Razin:
 1. Applies suppression rules to reduce duplicate/overlapping signals.
 1. Converts candidates to stable finding IDs and final severity.
 
+Fenced code remains code until a closing fence uses the same marker character,
+at least as many markers as the opening fence, and no trailing text. Shorter
+nested example fences do not change the surrounding field classification.
+
 ## Review priority, evidence, coverage, and severity
 
 - Rule-level weights are in `0..100`; they order review work and are not probabilities.
