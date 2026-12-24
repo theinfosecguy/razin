@@ -110,5 +110,10 @@ whole-line `//` comments preserve correlation between bounded lines. Finding
 locations refer to physical source lines even when several statements share a
 line.
 
+Binary media assets are exempted only when their file headers match their
+extensions (PNG, JPEG, GIF, WebP, ICO, PDF, MP3, MP4, and MOV). Mismatched or
+unrecognized binary content produces `DYNAMIC_ANALYSIS_REQUIRED` and incomplete
+coverage. Header recognition is not a full media parser or a safety verdict.
+
 Razin does not follow symlinks, unpack archives, emulate programs, make network
 requests, or run package installation hooks.
