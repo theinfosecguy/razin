@@ -39,6 +39,11 @@ unbounded output. Reaching a limit produces `INCOMPLETE_SCAN`; it does not make
 the package appear fully covered. Archives, binary executables, and unsupported source
 languages produce `DYNAMIC_ANALYSIS_REQUIRED`.
 
+Members above `max_file_mb` are skipped without consuming the aggregate byte
+budget. Members that exceed the remaining `max_total_mb` budget are also
+skipped; later, smaller members are still analyzed if they fit. Skipped members
+remain in the manifest without a content hash and keep coverage incomplete.
+
 `emit_inventory` is off by default so inventory alone does not change a package
 from `no-actionable-malicious-evidence` to `capability-only`. API callers can use the package analyzer's deterministic
 manifest and versioned coverage digest directly; enabling this setting also emits a

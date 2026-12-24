@@ -174,10 +174,6 @@ def analyze_skill_package(
             continue
 
         size = stat.st_size
-        if total_bytes + size > max_total_bytes:
-            truncated_bytes = True
-            break
-        total_bytes += size
         if size > max_file_bytes:
             manifest.append(PackageManifestEntry(relative, size, None, stat.st_mode & 0o7777))
             _append_candidate(
@@ -192,6 +188,11 @@ def analyze_skill_package(
             )
             continue
 
+        if total_bytes + size > max_total_bytes:
+            truncated_bytes = True
+            manifest.append(PackageManifestEntry(relative, size, None, stat.st_mode & 0o7777))
+            continue
+        total_bytes += size
         try:
             data = path.read_bytes()
         except OSError as exc:
@@ -282,7 +283,7 @@ def analyze_skill_package(
             _gap_candidate(
                 skill_path,
                 skill_path.name,
-                f"Package reading stopped at package_analysis.max_total_mb={analysis.max_total_mb}.",
+                f"Package members were skipped at package_analysis.max_total_mb={analysis.max_total_mb}.",
             ),
             allowed,
             analysis.max_findings_per_rule,
