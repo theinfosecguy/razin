@@ -93,6 +93,11 @@ reviewed, and provenance-backed.
 
 Python (`.py`), JavaScript/TypeScript (`.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`,
 `.tsx`), and shell (`.sh`, `.bash`, `.zsh`) receive helper behavior analysis.
+Helpers without a recognized source extension also receive analysis when
+`SKILL.md` directly invokes a Python, Node.js, or shell interpreter, such as
+`sh scripts/helper.txt` or `python3 scripts/helper`. Otherwise, a recognized
+shebang selects the analyzer regardless of execute permission. Unsupported or
+malformed shebangs keep coverage incomplete.
 Recognized source files outside those languages, such as Go, Rust, Ruby, PHP,
 Java, Kotlin, Swift, PowerShell, Lua, Perl, and R, are explicitly reported as
 requiring additional analysis.
