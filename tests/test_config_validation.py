@@ -449,13 +449,13 @@ def test_valid_rule_returns_no_errors(tmp_path: Path) -> None:
 
 def test_preflight_valid_returns_empty(tmp_path: Path) -> None:
     _write_config(tmp_path, "profile: balanced\n")
-    assert preflight_validate(root=tmp_path) == []
+    assert preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml") == []
 
 
 def test_preflight_rejects_ambiguous_one_character_ioc(tmp_path: Path) -> None:
     _write_config(tmp_path, "package_analysis:\n  known_bad:\n    indicators: [x]\n")
 
-    errors = preflight_validate(root=tmp_path)
+    errors = preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml")
 
     assert any(error.field == "package_analysis.known_bad.indicators" for error in errors)
 
@@ -463,7 +463,7 @@ def test_preflight_rejects_ambiguous_one_character_ioc(tmp_path: Path) -> None:
 def test_preflight_rejects_url_in_known_bad_domains(tmp_path: Path) -> None:
     _write_config(tmp_path, "package_analysis:\n  known_bad:\n    domains: ['https://bad.example/path']\n")
 
-    errors = preflight_validate(root=tmp_path)
+    errors = preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml")
 
     assert any(error.field == "package_analysis.known_bad.domains" for error in errors)
 
@@ -479,16 +479,18 @@ def test_preflight_combines_config_and_rule_errors(tmp_path: Path) -> None:
     _write_config(tmp_path, "bogus_key: true\n")
     bad_rule = tmp_path / "bad.yaml"
     bad_rule.write_text("- list\n", encoding="utf-8")
-    codes = {e.code for e in preflight_validate(root=tmp_path, rule_files=(bad_rule,))}
+    codes = {
+        e.code for e in preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml", rule_files=(bad_rule,))
+    }
     assert CFG004 in codes
     assert RULE004 in codes
 
 
 def test_preflight_deterministic_ordering(tmp_path: Path) -> None:
     _write_config(tmp_path, "profile: wrong\nunknown: 1\nmax_file_mb: -1\n")
-    errors = preflight_validate(root=tmp_path)
+    errors = preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml")
     assert errors == sort_errors(errors)
-    errors2 = preflight_validate(root=tmp_path)
+    errors2 = preflight_validate(root=tmp_path, config_path=tmp_path / "razin.yaml")
     assert [e.code for e in errors] == [e.code for e in errors2]
 
 
@@ -540,7 +542,7 @@ def test_validate_config_cli_nonexistent_root_exits_two(tmp_path: Path, capsys: 
 
 def test_scan_preflight_rejects_invalid_config(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write_config(tmp_path, "bogus_key: 1\n")
-    assert main(["scan", "--root", str(tmp_path)]) == 2
+    assert main(["scan", "--root", str(tmp_path), "--config", str(tmp_path / "razin.yaml")]) == 2
     assert "CFG004" in capsys.readouterr().err
 
 

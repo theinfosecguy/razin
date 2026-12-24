@@ -30,7 +30,7 @@ razin scan -r . -o output/ --profile balanced
 | `-h`, `--help` | Show help and exit. |
 | `-r`, `--root ROOT` | Workspace root path. |
 | `-o`, `--output-dir OUTPUT_DIR` | Output directory root (no files written if omitted). |
-| `-c`, `--config CONFIG` | Explicit config file. |
+| `-c`, `--config CONFIG` | Trusted config file; scans use built-in defaults when omitted. |
 | `-m`, `--mcp-allowlist MCP_ALLOWLIST` | Allowlisted MCP endpoint/domain; repeat for multiple values. |
 | `-p`, `--profile {strict,balanced,audit}` | Policy profile selection. |
 | `-R`, `--rules-dir RULES_DIR` | Custom DSL rules directory. |
@@ -77,12 +77,13 @@ razin scan -r . -o output/ --profile balanced
 ### Operational behavior details
 
 - Preflight validation always runs before scanning:
-  - config file validation
+  - explicit config file validation (`--config`)
   - custom rule source validation
 - `--group-by` changes stdout rendering only. It does not regroup JSON/CSV/SARIF artifacts.
 - If `--output-dir` is omitted, no scan artifact files are written.
 - `--mcp-allowlist` values are normalized to domains and replace `mcp_allowlist_domains` for that run.
 - `--profile` provided on CLI overrides `profile` in `razin.yaml` for that run.
+- Scans ignore `<root>/razin.yaml` unless explicitly selected with `--config`.
 - `--summary-only` is stdout-only. File artifacts are still written normally.
 - Unknown rule IDs in `--disable-rule` / `--only-rules` return a configuration error.
 - Rule selection flags also apply to MCP remote findings: `MCP_REMOTE_NON_HTTPS`, `MCP_REMOTE_RAW_IP`, `MCP_REMOTE_DENYLIST`.
