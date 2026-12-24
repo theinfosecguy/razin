@@ -26,6 +26,20 @@ def test_load_config_defaults_when_missing(tmp_path: Path) -> None:
     assert loaded.max_file_mb > 0
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("detectors:\n  disabled: [PROMPT_INJECTION]\n", id="detector-policy"),
+        pytest.param("[invalid YAML", id="invalid-yaml"),
+        pytest.param("quiet_mode:\n  enabled: true\n  output_path: outside.jsonl\n", id="output-policy"),
+    ],
+)
+def test_load_config_ignores_scan_root_config(tmp_path: Path, content: str) -> None:
+    (tmp_path / "razin.yaml").write_text(content, encoding="utf-8")
+
+    assert load_config(tmp_path) == RazinConfig()
+
+
 def test_load_config_rejects_bool_max_file_mb(tmp_path: Path) -> None:
     config_path = tmp_path / "razin.yaml"
     config_path.write_text("max_file_mb: true\n", encoding="utf-8")

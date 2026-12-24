@@ -19,7 +19,7 @@ def test_risky_fixture_triggers_expected_rule_ids(
     expected_rules_path = fixtures_root / "expected" / "risky_rules.json"
     risky_file = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
 
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     detectors = build_detectors(effective_detector_ids(config))
     parsed = parse_skill_markdown_file(risky_file)
     skill_name = derive_skill_name(risky_file, basic_repo_root)
@@ -37,7 +37,7 @@ def test_risky_fixture_triggers_expected_rule_ids(
 def test_benign_file_triggers_no_findings(basic_repo_root: Path) -> None:
     """Benign skill fixture triggers no findings."""
     benign_file = basic_repo_root / "skills" / "benign_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     detectors = build_detectors(effective_detector_ids(config))
     parsed = parse_skill_markdown_file(benign_file)
     skill_name = derive_skill_name(benign_file, basic_repo_root)

@@ -17,6 +17,9 @@ ZERO_WIDTH_CHARS: frozenset[int] = frozenset(
         0x2062,  # INVISIBLE TIMES
         0x2063,  # INVISIBLE SEPARATOR
         0x2064,  # INVISIBLE PLUS
+        *range(0xFE00, 0xFE10),  # VARIATION SELECTORS
+        *range(0xE0000, 0xE0080),  # TAGS
+        *range(0xE0100, 0xE01F0),  # VARIATION SELECTORS SUPPLEMENT
     }
 )
 

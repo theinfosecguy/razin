@@ -39,15 +39,33 @@ unbounded output. Reaching a limit produces `INCOMPLETE_SCAN`; it does not make
 the package appear fully covered. Archives, binary executables, and unsupported source
 languages produce `DYNAMIC_ANALYSIS_REQUIRED`.
 
+Members above `max_file_mb` are skipped without consuming the aggregate byte
+budget. Members that exceed the remaining `max_total_mb` budget are also
+skipped; later, smaller members are still analyzed if they fit. Skipped members
+remain in the manifest without a content hash and keep coverage incomplete.
+
+A nested directory containing its own `SKILL.md` is analyzed as a separate
+package. Its subtree is excluded from the parent package, including helpers the
+parent references. The parent reports incomplete coverage with an
+`ignored-directory:<path>` reason, even when analysis-gap findings are disabled.
+
 `emit_inventory` is off by default so inventory alone does not change a package
 from `no-actionable-malicious-evidence` to `capability-only`. API callers can use the package analyzer's deterministic
 manifest and versioned coverage digest directly; enabling this setting also emits a
 `PACKAGE_INVENTORY` capability finding.
 
-The v3 package-analysis digest binds the bounded static inventory and its
+The v4 package-analysis digest binds the bounded static inventory and its
 package-level coverage markers. It is not an execution-approval or sandbox
 snapshot digest: outer parsing and MCP failures are reported separately in
 `coverage_reasons`.
+
+Python bytecode in skill-owned `__pycache__` directories is included in the
+bounded inventory and coverage digest. Each `.pyc` or `.pyo` file produces a
+path-specific `DYNAMIC_ANALYSIS_REQUIRED` finding and a `python-bytecode` coverage
+reason. Razin does not execute or interpret bytecode; its presence is an analysis
+gap, not evidence of malicious behavior. Use `--require-complete-coverage` in CI
+if an incomplete package must fail the scan. Unreadable cache directories also
+keep coverage incomplete.
 
 ## Known-bad indicators
 
@@ -75,9 +93,27 @@ reviewed, and provenance-backed.
 
 Python (`.py`), JavaScript/TypeScript (`.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`,
 `.tsx`), and shell (`.sh`, `.bash`, `.zsh`) receive helper behavior analysis.
+Helpers without a recognized source extension also receive analysis when
+`SKILL.md` directly invokes a Python, Node.js, or shell interpreter, such as
+`sh scripts/helper.txt` or `python3 scripts/helper`. Otherwise, a recognized
+shebang selects the analyzer regardless of execute permission. Unsupported or
+malformed shebangs keep coverage incomplete.
 Recognized source files outside those languages, such as Go, Rust, Ruby, PHP,
 Java, Kotlin, Swift, PowerShell, Lua, Perl, and R, are explicitly reported as
 requiring additional analysis.
+
+JavaScript and TypeScript lines longer than 2,000 characters are omitted from
+helper behavior matching and produce `DYNAMIC_ANALYSIS_REQUIRED`. Other lines in
+the same helper still receive bounded analysis; the omitted lines keep coverage
+incomplete. Omitted executable or data lines reset lexical correlation, while
+whole-line `//` comments preserve correlation between bounded lines. Finding
+locations refer to physical source lines even when several statements share a
+line.
+
+Binary media assets are exempted only when their file headers match their
+extensions (PNG, JPEG, GIF, WebP, ICO, PDF, MP3, MP4, and MOV). Mismatched or
+unrecognized binary content produces `DYNAMIC_ANALYSIS_REQUIRED` and incomplete
+coverage. Header recognition is not a full media parser or a safety verdict.
 
 Razin does not follow symlinks, unpack archives, emulate programs, make network
 requests, or run package installation hooks.

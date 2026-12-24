@@ -19,6 +19,22 @@ ANALYZED_SCRIPT_SUFFIXES: frozenset[str] = frozenset(
     {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".sh", ".bash", ".zsh"}
 )
 
+SCRIPT_INTERPRETER_SUFFIXES: dict[str, str] = {
+    "sh": ".sh",
+    "bash": ".bash",
+    "zsh": ".zsh",
+    "dash": ".sh",
+    "ash": ".sh",
+    "ksh": ".sh",
+    "python": ".py",
+    "node": ".js",
+    "nodejs": ".js",
+    "ruby": ".rb",
+    "perl": ".pl",
+    "php": ".php",
+    "lua": ".lua",
+}
+
 ARCHIVE_SUFFIXES: tuple[str, ...] = (
     ".zip",
     ".tar",
@@ -40,6 +56,33 @@ UNSUPPORTED_EXECUTABLE_SUFFIXES: frozenset[str] = frozenset(
 
 UNSUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset(
     {".go", ".rs", ".rb", ".php", ".java", ".kt", ".kts", ".swift", ".ps1", ".lua", ".pl", ".r"}
+)
+
+MEDIA_MAGIC_PREFIXES: dict[str, tuple[bytes, ...]] = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".ico": (b"\x00\x00\x01\x00",),
+    ".pdf": (b"%PDF-",),
+    ".mp3": (b"ID3", b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3", b"\xff\xe2"),
+}
+MEDIA_CONTAINER_TYPES: dict[str, tuple[bytes, ...]] = {
+    ".mp4": (b"ftyp",),
+    ".mov": (b"ftyp", b"moov", b"mdat", b"wide"),
+}
+UNSUPPORTED_BINARY_MAGIC_PREFIXES: tuple[bytes, ...] = (
+    b"\x7fELF",
+    b"MZ",
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf",
+    b"\xbf\xba\xfe\xca",
+    b"PK\x03\x04",
 )
 
 TEXT_SUFFIXES: frozenset[str] = frozenset(
@@ -74,7 +117,6 @@ IGNORED_PACKAGE_DIRECTORIES: frozenset[str] = frozenset(
         ".ruff_cache",
         ".tox",
         ".venv",
-        "__pycache__",
         "node_modules",
         "venv",
     }
@@ -104,7 +146,7 @@ DEFAULT_PACKAGE_MAX_DIRECTORIES: int = 128
 DEFAULT_PACKAGE_MAX_TOTAL_MB: int = 16
 DEFAULT_PACKAGE_MAX_FILE_MB: int = 2
 DEFAULT_PACKAGE_MAX_FINDINGS_PER_RULE: int = 20
-PACKAGE_COVERAGE_DIGEST_VERSION: int = 3
+PACKAGE_COVERAGE_DIGEST_VERSION: int = 4
 MAX_IOC_ENTRIES_PER_KIND: int = 256
 MAX_IOC_INDICATOR_LENGTH: int = 256
 SUSPICIOUS_COLLECTION_DOMAINS: frozenset[str] = frozenset(

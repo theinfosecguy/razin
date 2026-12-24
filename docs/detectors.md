@@ -24,6 +24,10 @@ For each discovered `SKILL.md` file, Razin:
 1. Applies suppression rules to reduce duplicate/overlapping signals.
 1. Converts candidates to stable finding IDs and final severity.
 
+Fenced code remains code until a closing fence uses the same marker character,
+at least as many markers as the opening fence, and no trailing text. Shorter
+nested example fences do not change the surrounding field classification.
+
 ## Review priority, evidence, coverage, and severity
 
 - Rule-level weights are in `0..100`; they order review work and are not probabilities.
@@ -106,10 +110,12 @@ Whole-package analysis adds these public rule IDs:
 - `NET_UNKNOWN_DOMAIN` and `NET_DOC_DOMAIN` apply local-host suppression in `balanced`/`audit` profiles.
 - `strict_subdomains: true` requires exact domain matches for allowlist checks.
 - User policy denylist matches remain review findings; only separately configured known-bad IOC rules can make a maliciousness claim.
+- `HIDDEN_INSTRUCTION` flags invisible Unicode tags (`U+E0000`–`U+E007F`) and variation selectors (`U+FE00`–`U+FE0F`, `U+E0100`–`U+E01EF`) alongside the existing zero-width characters. This presence-based check also flags legitimate emoji and ideographic variation sequences; a finding requests review and does not establish malicious intent.
 
 ### MCP precedence and suppression
 
 - Remote MCP checks only evaluate servers actually referenced by `requires.mcp`.
+- `.mcp.json` supports UTF-8 with or without a leading byte order mark (BOM).
 - Remote MCP findings are collapsed to one highest-priority finding per endpoint:
   - `MCP_REMOTE_DENYLIST` > `MCP_REMOTE_RAW_IP` > `MCP_REMOTE_NON_HTTPS`
 - For overlapping evidence on the same line, low-value domain findings can be suppressed when `MCP_ENDPOINT` already covers that URL.

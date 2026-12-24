@@ -55,18 +55,20 @@ def parse_skill_markdown_file(path: Path) -> ParsedSkillDocument:
     keys: list[DocumentKey] = []
 
     body_start = len(lines) - len(body_lines) + 1
-    active_fence_char: str | None = None
+    active_fence: str | None = None
     for offset, line in enumerate(body_lines):
         index = body_start + offset
         stripped = line.strip()
-        fence_char = _extract_fence_char(stripped)
-        in_code_block = active_fence_char is not None
-        if fence_char is not None:
-            in_code_block = True
-            if active_fence_char is None:
-                active_fence_char = fence_char
-            elif fence_char == active_fence_char:
-                active_fence_char = None
+        fence_match = FENCED_CODE_BLOCK_PATTERN.match(stripped)
+        in_code_block = active_fence is not None
+        if fence_match is not None:
+            marker, info = fence_match.groups()
+            if active_fence is None:
+                if marker[0] == "~" or "`" not in info:
+                    active_fence = marker
+                    in_code_block = True
+            elif marker[0] == active_fence[0] and len(marker) >= len(active_fence) and not info.strip():
+                active_fence = None
         if not stripped:
             continue
         key = _extract_key_from_line(stripped, in_code_block=in_code_block)
@@ -129,13 +131,3 @@ def _extract_key_from_line(line: str, *, in_code_block: bool) -> str | None:
 
 def _line_snippet(line: str) -> str:
     return line[:SNIPPET_MAX_LENGTH]
-
-
-def _extract_fence_char(line: str) -> str | None:
-    match = FENCED_CODE_BLOCK_PATTERN.match(line)
-    if not match:
-        return None
-    marker = match.group(1)
-    if len(marker) < 3:
-        return None
-    return marker[0]
