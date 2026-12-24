@@ -111,6 +111,12 @@ quiet_mode:
   write_mode: overwrite
 ```
 
+Select the trusted config explicitly to apply those settings:
+
+```bash
+razin scan -r . --config ./razin.yaml --fail-on medium
+```
+
 ## Docs CI checks in this repository
 
 ```bash

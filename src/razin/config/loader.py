@@ -12,7 +12,6 @@ from razin.config.model import RazinConfig
 from razin.constants.config import (
     ALLOWED_QUIET_FORMATS,
     ALLOWED_QUIET_WRITE_MODES,
-    CONFIG_FILENAME,
     DEFAULT_MAX_FILE_MB,
     DEFAULT_QUIET_MODE_ENABLED,
     DEFAULT_QUIET_MODE_FORMAT,
@@ -61,13 +60,12 @@ from razin.types.config import (
 
 
 def load_config(root: Path, config_path: Path | None = None) -> RazinConfig:
-    """Load and validate scanner config from ``razin.yaml`` or an explicit path."""
-    root = root.resolve()
-    path = config_path.resolve() if config_path else (root / CONFIG_FILENAME)
-    if not path.exists():
-        if config_path is not None:
-            raise ConfigError(f"Config file not found: {path}")
+    """Load an explicit trusted config, or defaults without reading the scan root."""
+    if config_path is None:
         return RazinConfig()
+    path = config_path.resolve()
+    if not path.exists():
+        raise ConfigError(f"Config file not found: {path}")
 
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))

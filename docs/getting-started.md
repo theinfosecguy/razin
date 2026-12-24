@@ -82,6 +82,14 @@ razin scan -r . --summary-only --fail-on medium
 razin validate-config -r .
 ```
 
+To apply a config you trust to a scan, pass it explicitly:
+
+```bash
+razin scan -r . --config ./razin.yaml -o output/
+```
+
+Scans otherwise use built-in defaults and ignore repository-local config.
+
 ## Output formats
 
 ```bash

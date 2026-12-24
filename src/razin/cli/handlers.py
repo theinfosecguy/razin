@@ -82,6 +82,7 @@ def handle_validate_config(args: argparse.Namespace) -> int:
         config_path=args.config,
         rules_dir=args.rules_dir,
         rule_files=(tuple(args.rule_file) if args.rule_file else None),
+        use_root_config=True,
     )
     if errors:
         print(format_errors(errors), file=sys.stderr)

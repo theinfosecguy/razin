@@ -76,7 +76,7 @@ def test_alignment_is_independent_of_rule_selection_and_finding_filters(tmp_path
         "detectors:\n  disabled: [PACKAGE_SENSITIVE_NETWORK_FLOW]\n",
         encoding="utf-8",
     )
-    config_rule_disabled = scan_workspace(root=root, no_cache=True)
+    config_rule_disabled = scan_workspace(root=root, config_path=root / "razin.yaml", no_cache=True)
 
     assert default.package_outcomes[0].purpose_alignment == package_rules_disabled.package_outcomes[0].purpose_alignment
     assert default.package_outcomes[0].purpose_alignment == config_rule_disabled.package_outcomes[0].purpose_alignment
@@ -242,7 +242,7 @@ def test_fact_policy_digest_changes_with_effective_analysis_config(tmp_path: Pat
         "package_analysis:\n  known_bad:\n    domains: [audit.example]\n",
         encoding="utf-8",
     )
-    configured = scan_workspace(root=root, no_cache=True)
+    configured = scan_workspace(root=root, config_path=root / "razin.yaml", no_cache=True)
     configured_alignment = configured.package_outcomes[0].purpose_alignment
     assert configured_alignment is not None
 

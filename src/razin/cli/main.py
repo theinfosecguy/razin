@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Output directory root (no files written if omitted)",
     )
-    scan.add_argument("-c", "--config", type=Path, help="Explicit config file")
+    scan.add_argument("-c", "--config", type=Path, help="Trusted config file (scan-root config is ignored by default)")
     scan.add_argument(
         "-m",
         "--mcp-allowlist",
