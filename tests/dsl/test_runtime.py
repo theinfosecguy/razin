@@ -221,7 +221,7 @@ def test_benign_skill_produces_no_findings(basic_repo_root: Path) -> None:
     engine = DslEngine()
     benign = basic_repo_root / "skills" / "benign_skill" / "SKILL.md"
     parsed = parse_skill_markdown_file(benign)
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     findings = engine.run_all(skill_name="benign_skill", parsed=parsed, config=config)
     assert len(findings) == 0
 
@@ -231,7 +231,7 @@ def test_risky_skill_produces_findings(basic_repo_root: Path) -> None:
     engine = DslEngine()
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
     parsed = parse_skill_markdown_file(risky)
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     findings = engine.run_all(skill_name="risky_skill", parsed=parsed, config=config)
     assert len(findings) > 0
 
@@ -241,7 +241,7 @@ def _risky_results(basic_repo_root: Path) -> tuple[list[FindingCandidate], list[
     """Run Python detectors and DSL engine on risky skill, return both result sets."""
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
     parsed = parse_skill_markdown_file(risky)
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     skill_name = derive_skill_name(risky, basic_repo_root)
 
     py_detectors = build_detectors(effective_detector_ids(config))
@@ -345,7 +345,7 @@ def test_detector_score_parity(py_id: str, basic_repo_root: Path) -> None:
     """Per-detector score parity between Python and DSL."""
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
     parsed = parse_skill_markdown_file(risky)
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     skill_name = derive_skill_name(risky, basic_repo_root)
 
     py_findings = _run_python_detector(py_id, skill_name, parsed, config)

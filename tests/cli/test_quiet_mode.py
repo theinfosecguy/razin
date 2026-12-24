@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -360,7 +362,7 @@ def test_writer_no_summary_when_disabled(tmp_path: Path) -> None:
 def test_config_loads_quiet_mode_defaults(tmp_path: Path) -> None:
     """Absent quiet_mode section produces default config."""
     _write_config(tmp_path, "profile: balanced\n")
-    config = load_config(tmp_path)
+    config = load_config(tmp_path, tmp_path / "razin.yaml")
     assert config.quiet_mode.enabled is False
     assert config.quiet_mode.output_path is None
     assert config.quiet_mode.format == "jsonl"
@@ -373,7 +375,7 @@ def test_config_loads_quiet_mode_enabled(tmp_path: Path) -> None:
         tmp_path,
         "quiet_mode:\n  enabled: true\n  output_path: /tmp/out.jsonl\n  write_mode: append\n",
     )
-    config = load_config(tmp_path)
+    config = load_config(tmp_path, tmp_path / "razin.yaml")
     assert config.quiet_mode.enabled is True
     assert config.quiet_mode.output_path == "/tmp/out.jsonl"
     assert config.quiet_mode.write_mode == "append"
@@ -383,28 +385,28 @@ def test_config_rejects_invalid_quiet_format(tmp_path: Path) -> None:
     """Config loader raises on invalid quiet_mode.format."""
     _write_config(tmp_path, "quiet_mode:\n  format: csv\n")
     with pytest.raises(ConfigError, match="quiet_mode.format"):
-        load_config(tmp_path)
+        load_config(tmp_path, tmp_path / "razin.yaml")
 
 
 def test_config_rejects_invalid_write_mode(tmp_path: Path) -> None:
     """Config loader raises on invalid quiet_mode.write_mode."""
     _write_config(tmp_path, "quiet_mode:\n  write_mode: truncate\n")
     with pytest.raises(ConfigError, match="quiet_mode.write_mode"):
-        load_config(tmp_path)
+        load_config(tmp_path, tmp_path / "razin.yaml")
 
 
 def test_config_rejects_non_bool_enabled(tmp_path: Path) -> None:
     """Config loader raises when quiet_mode.enabled is not boolean."""
     _write_config(tmp_path, "quiet_mode:\n  enabled: yes_please\n")
     with pytest.raises(ConfigError, match="quiet_mode.enabled"):
-        load_config(tmp_path)
+        load_config(tmp_path, tmp_path / "razin.yaml")
 
 
 def test_config_rejects_non_mapping_quiet_mode(tmp_path: Path) -> None:
     """Config loader raises when quiet_mode is not a mapping."""
     _write_config(tmp_path, "quiet_mode: true\n")
     with pytest.raises(ConfigError, match="quiet_mode must be a mapping"):
-        load_config(tmp_path)
+        load_config(tmp_path, tmp_path / "razin.yaml")
 
 
 def test_validation_unknown_quiet_mode_key(tmp_path: Path) -> None:
@@ -464,7 +466,7 @@ def test_quiet_mode_config_fallback(tmp_path: Path, capsys: pytest.CaptureFixtur
     skill_dir = tmp_path / "skills" / "s"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("---\nname: s\n---\n# Safe\n", encoding="utf-8")
-    exit_code = main(["scan", "--root", str(tmp_path)])
+    exit_code = main(["scan", "--root", str(tmp_path), "--config", str(tmp_path / "razin.yaml")])
     assert exit_code == 0
     assert out_file.exists()
     assert capsys.readouterr().out == ""
@@ -522,6 +524,27 @@ def test_quiet_mode_gate_evaluates_all_findings(tmp_path: Path) -> None:
     assert exit_code == 1
 
 
+def test_quiet_mode_coverage_gate_sets_summary_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out_file = tmp_path / "out.jsonl"
+    result = replace(_dummy_result(), workspace_coverage_status="incomplete")
+    with patch("razin.cli.main.scan_workspace", return_value=result):
+        code = main(
+            [
+                "scan",
+                "--root",
+                str(tmp_path),
+                "--quiet-output",
+                str(out_file),
+                "--require-complete-coverage",
+            ]
+        )
+    summary = json.loads(out_file.read_text(encoding="utf-8").strip())
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert summary["data"]["workspace_coverage_status"] == "incomplete"
+    assert summary["data"]["gate_failed"] is True
+
+
 def test_quiet_summary_gate_scope_field(tmp_path: Path) -> None:
     """Summary record includes gate_scope: all_findings."""
     out = tmp_path / "out.jsonl"
@@ -543,7 +566,18 @@ def test_cli_quiet_mode_respects_config_include_summary(tmp_path: Path) -> None:
     skill_dir = tmp_path / "skills" / "s"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("---\nname: s\n---\n# Safe\n", encoding="utf-8")
-    exit_code = main(["scan", "--root", str(tmp_path), "--quiet-mode", "--quiet-output", str(out_file)])
+    exit_code = main(
+        [
+            "scan",
+            "--root",
+            str(tmp_path),
+            "--config",
+            str(tmp_path / "razin.yaml"),
+            "--quiet-mode",
+            "--quiet-output",
+            str(out_file),
+        ]
+    )
     assert exit_code == 0
     content = out_file.read_text(encoding="utf-8")
     assert '"type": "summary"' not in content
@@ -560,7 +594,18 @@ def test_cli_quiet_mode_respects_config_write_mode(tmp_path: Path) -> None:
     skill_dir = tmp_path / "skills" / "s"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("---\nname: s\n---\n# Safe\n", encoding="utf-8")
-    exit_code = main(["scan", "--root", str(tmp_path), "--quiet-mode", "--quiet-output", str(out_file)])
+    exit_code = main(
+        [
+            "scan",
+            "--root",
+            str(tmp_path),
+            "--config",
+            str(tmp_path / "razin.yaml"),
+            "--quiet-mode",
+            "--quiet-output",
+            str(out_file),
+        ]
+    )
     assert exit_code == 0
     content = out_file.read_text(encoding="utf-8")
     assert '{"existing": true}' in content
@@ -570,7 +615,7 @@ def test_config_rejects_enabled_without_output_path(tmp_path: Path) -> None:
     """Config loader raises when quiet_mode.enabled is true but output_path is missing."""
     _write_config(tmp_path, "quiet_mode:\n  enabled: true\n")
     with pytest.raises(ConfigError, match="output_path"):
-        load_config(tmp_path)
+        load_config(tmp_path, tmp_path / "razin.yaml")
 
 
 def test_validation_enabled_without_output_path(tmp_path: Path) -> None:
