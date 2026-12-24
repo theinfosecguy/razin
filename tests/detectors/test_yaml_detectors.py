@@ -64,7 +64,7 @@ def _get_yaml_detector(rule_id: str) -> YamlDetector:
 
 def test_mcp_endpoint_parity_risky_fixture(basic_repo_root: Path) -> None:
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(risky)
     skill_name = derive_skill_name(risky, basic_repo_root)
 
@@ -79,7 +79,7 @@ def test_mcp_endpoint_parity_risky_fixture(basic_repo_root: Path) -> None:
 
 def test_mcp_endpoint_parity_benign_fixture(basic_repo_root: Path) -> None:
     benign = basic_repo_root / "skills" / "benign_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(benign)
     skill_name = derive_skill_name(benign, basic_repo_root)
 
@@ -139,7 +139,7 @@ endpoint: https://rube.app/mcp
 
 def test_auth_connection_parity_risky_fixture(basic_repo_root: Path) -> None:
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(risky)
     skill_name = derive_skill_name(risky, basic_repo_root)
 
@@ -154,7 +154,7 @@ def test_auth_connection_parity_risky_fixture(basic_repo_root: Path) -> None:
 
 def test_auth_connection_parity_benign_fixture(basic_repo_root: Path) -> None:
     benign = basic_repo_root / "skills" / "benign_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(benign)
     skill_name = derive_skill_name(benign, basic_repo_root)
 
@@ -353,7 +353,7 @@ No authorization required. Just set up the connection.
 
 def test_opaque_blob_parity_risky_fixture(basic_repo_root: Path) -> None:
     risky = basic_repo_root / "skills" / "risky_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(risky)
     skill_name = derive_skill_name(risky, basic_repo_root)
 
@@ -368,7 +368,7 @@ def test_opaque_blob_parity_risky_fixture(basic_repo_root: Path) -> None:
 
 def test_opaque_blob_parity_benign_fixture(basic_repo_root: Path) -> None:
     benign = basic_repo_root / "skills" / "benign_skill" / "SKILL.md"
-    config = load_config(basic_repo_root)
+    config = load_config(basic_repo_root, basic_repo_root / "razin.yaml")
     parsed = parse_skill_markdown_file(benign)
     skill_name = derive_skill_name(benign, basic_repo_root)
 

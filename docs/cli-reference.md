@@ -30,7 +30,7 @@ razin scan -r . -o output/ --profile balanced
 | `-h`, `--help` | Show help and exit. |
 | `-r`, `--root ROOT` | Workspace root path. |
 | `-o`, `--output-dir OUTPUT_DIR` | Output directory root (no files written if omitted). |
-| `-c`, `--config CONFIG` | Explicit config file. |
+| `-c`, `--config CONFIG` | Trusted config file; scans use built-in defaults when omitted. |
 | `-m`, `--mcp-allowlist MCP_ALLOWLIST` | Allowlisted MCP endpoint/domain; repeat for multiple values. |
 | `-p`, `--profile {strict,balanced,audit}` | Policy profile selection. |
 | `-R`, `--rules-dir RULES_DIR` | Custom DSL rules directory. |
@@ -51,6 +51,7 @@ razin scan -r . -o output/ --profile balanced
 | `--summary-only` | Stdout-only mode: show summary block, no finding rows. |
 | `--fail-on {high,medium,low}` | Exit 1 if any finding meets or exceeds this severity. |
 | `--fail-on-score N` | Exit 1 if non-probabilistic review priority meets or exceeds `N` (0-100). |
+| `--require-complete-coverage` | Exit 1 unless workspace coverage is `complete`. |
 | `--quiet-mode` | Enable quiet mode: write to file only, no stdout output. |
 | `--quiet-output PATH` | Quiet mode output file path. Implies `--quiet-mode` when provided. |
 
@@ -68,6 +69,7 @@ razin scan -r . -o output/ --profile balanced
 | `--summary-only` with `--group-by` | `--summary-only` wins; no table is rendered. |
 | `--min-severity` with `--security-only` | Both filters are applied to stdout and artifact outputs. |
 | `--min-severity` / `--security-only` with `--fail-on` / `--fail-on-score` | Exit logic uses all findings from the scan, not filtered output. |
+| `--require-complete-coverage` with output filters | Exit logic uses workspace coverage before filtering; `incomplete` and `not-evaluated` both fail. |
 | `--quiet-mode` without `--quiet-output` | Invalid unless config provides `quiet_mode.output_path`. Returns exit code `2`. |
 | `--quiet-output PATH` without `--quiet-mode` | Valid. `--quiet-output` implies quiet mode. |
 | `--quiet-mode` with `-o` / `--output-format` / `--group-by` / `--summary-only` | Invalid. Quiet mode conflicts with these output flags. Returns exit code `2`. |
@@ -77,12 +79,13 @@ razin scan -r . -o output/ --profile balanced
 ### Operational behavior details
 
 - Preflight validation always runs before scanning:
-  - config file validation
+  - explicit config file validation (`--config`)
   - custom rule source validation
 - `--group-by` changes stdout rendering only. It does not regroup JSON/CSV/SARIF artifacts.
 - If `--output-dir` is omitted, no scan artifact files are written.
 - `--mcp-allowlist` values are normalized to domains and replace `mcp_allowlist_domains` for that run.
 - `--profile` provided on CLI overrides `profile` in `razin.yaml` for that run.
+- Scans ignore `<root>/razin.yaml` unless explicitly selected with `--config`.
 - `--summary-only` is stdout-only. File artifacts are still written normally.
 - Unknown rule IDs in `--disable-rule` / `--only-rules` return a configuration error.
 - Rule selection flags also apply to MCP remote findings: `MCP_REMOTE_NON_HTTPS`, `MCP_REMOTE_RAW_IP`, `MCP_REMOTE_DENYLIST`.
