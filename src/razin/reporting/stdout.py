@@ -17,6 +17,9 @@ from razin.constants.reporting import (
     ANSI_RED,
     ANSI_RESET,
     ANSI_YELLOW,
+    EMPTY_SCAN_VERDICT_ALLOWED,
+    EMPTY_SCAN_VERDICT_AUDIT,
+    EMPTY_SCAN_VERDICT_FAIL,
     SEVERITY_COLORS,
 )
 from razin.constants.scoring import SEVERITY_RANK
@@ -443,8 +446,16 @@ class StdoutReporter:
                 parts.append(f"{source} {count}")
         return " · ".join(parts) if parts else "none"
 
+    def _render_empty_scan_verdict(self) -> str:
+        """Render a verdict that never presents an empty scan as a pass."""
+        if self._result.aggregate_min_rule_score > 100:
+            return EMPTY_SCAN_VERDICT_AUDIT
+        return EMPTY_SCAN_VERDICT_FAIL if self._exit_code else EMPTY_SCAN_VERDICT_ALLOWED
+
     def _render_verdict(self, coverage: CoverageStatus) -> str | None:
-        """Render CI threshold verdict when fail flags are configured."""
+        """Render the CI verdict when fail flags are configured or nothing was scanned."""
+        if self._result.is_empty:
+            return self._render_empty_scan_verdict()
         if self._fail_on is None and self._fail_on_score is None and not self._require_complete_coverage:
             return None
         if self._result.aggregate_min_rule_score > 100:

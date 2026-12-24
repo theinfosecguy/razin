@@ -39,13 +39,18 @@ def evaluate_fail_thresholds(
     fail_on: str | None,
     fail_on_score: int | None,
     require_complete_coverage: bool = False,
+    allow_empty: bool = False,
 ) -> int:
     """Return 1 if an enabled CI gate fails, 0 otherwise.
 
-    Any enabled gate can cause failure (logical OR).
+    Any enabled gate can cause failure (logical OR). A scan that found no skill
+    fails unless *allow_empty* is set, which does not satisfy the coverage gate.
     """
     if result.aggregate_min_rule_score > 100:
         return 0
+
+    if result.is_empty and not allow_empty:
+        return 1
 
     if require_complete_coverage:
         coverage_counts = (

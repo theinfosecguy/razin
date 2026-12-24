@@ -1,5 +1,31 @@
 # Troubleshooting
 
+## No skill was found
+
+Symptom:
+
+- `Scan error: nothing was scanned` on stderr and exit code `1`.
+
+Check that the root and the globs in the message are the ones you expect:
+
+```bash
+find path/to/root -iname 'SKILL.md'
+```
+
+- If the command lists nothing, `--root` points to the wrong directory or the file has
+  another name.
+- If the command lists files, the `skill_globs` in your `--config` file exclude them.
+  Directory names in a glob are case-sensitive. The file name is not.
+
+If the workspace may be empty on purpose, accept that explicitly:
+
+```bash
+razin scan -r . --allow-empty
+```
+
+`--allow-empty` does not satisfy `--require-complete-coverage`. See
+[Empty scans](ci-and-exit-codes.md#empty-scans).
+
 ## Non-UTF8 `SKILL.md` parse failures
 
 Symptom:

@@ -44,7 +44,7 @@ budget. Members that exceed the remaining `max_total_mb` budget are also
 skipped; later, smaller members are still analyzed if they fit. Skipped members
 remain in the manifest without a content hash and keep coverage incomplete.
 
-A nested directory containing its own `SKILL.md` is analyzed as a separate
+A nested directory containing its own `SKILL.md`, in any letter case, is analyzed as a separate
 package. Its subtree is excluded from the parent package, including helpers the
 parent references. The parent reports incomplete coverage with an
 `ignored-directory:<path>` reason, even when analysis-gap findings are disabled.

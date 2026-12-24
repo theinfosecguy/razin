@@ -40,6 +40,10 @@ razin scan -r . -o output/
 
 This writes per-skill artifacts under `output/<skill-name>/`.
 
+Razin scans every `SKILL.md` below the root, in any letter case. If it finds none, it
+exits `1` and prints where it searched. See
+[No skill was found](troubleshooting.md#no-skill-was-found).
+
 ## Common scan modes
 
 ```bash

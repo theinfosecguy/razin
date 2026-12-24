@@ -20,7 +20,7 @@ from razin.model import Finding
 from razin.parsers import parse_skill_markdown_file
 from razin.scanner import scan_workspace
 from razin.scanner.assessment import evidence_verdict_for_package
-from razin.scanner.discovery import assign_unique_skill_names, discover_skill_files
+from razin.scanner.discovery import assign_unique_skill_names, discover_skill_files, skill_markdown_files
 from razin.scanner.features import detector_feature_contract, extract_detector_features, feature_contract_sha256
 
 MANIFEST_SCHEMA_VERSION = "2.0"
@@ -109,12 +109,12 @@ def _resolve_manifest(manifest_path: Path) -> tuple[dict[str, Any], Path, list[d
 
         skill_path = (corpus_root / path_value).resolve()
         if skill_path.is_dir():
-            skill_path /= "SKILL.md"
+            skill_path = next(iter(skill_markdown_files(skill_path)), skill_path)
         try:
             relative_path = skill_path.relative_to(corpus_root)
         except ValueError as exc:
             raise BenchmarkError(f"Sample path escapes corpus root: {path_value}") from exc
-        if not skill_path.is_file() or skill_path.name != "SKILL.md":
+        if skill_path not in skill_markdown_files(skill_path.parent):
             raise BenchmarkError(f"Sample does not resolve to a SKILL.md file: {path_value}")
         if skill_path in seen_paths:
             raise BenchmarkError(f"Duplicate sample path: {relative_path.as_posix()}")

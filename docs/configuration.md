@@ -138,6 +138,19 @@ package_analysis:
     indicators: []
 ```
 
+## `skill_globs`
+
+`skill_globs` selects the skill files below the scan root (default: `**/SKILL.md`):
+
+- Only files named `SKILL.md`, in any letter case, are scanned. A broader glob such as
+  `skills/**/*.md` does not add other files.
+- The file name in a glob matches any letter case. Directory names must match exactly.
+- If one directory holds two spellings, such as `SKILL.md` and `skill.md`, both are
+  scanned and reported as separate skills.
+- A file that several globs match is scanned once.
+
+`razin sandbox` does not use this setting and requires the exact name `SKILL.md`.
+
 ## `package_analysis`
 
 `package_analysis` controls safe, non-executing analysis of files beside each

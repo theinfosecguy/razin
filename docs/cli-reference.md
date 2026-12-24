@@ -52,6 +52,7 @@ razin scan -r . -o output/ --profile balanced
 | `--fail-on {high,medium,low}` | Exit 1 if any finding meets or exceeds this severity. |
 | `--fail-on-score N` | Exit 1 if non-probabilistic review priority meets or exceeds `N` (0-100). |
 | `--require-complete-coverage` | Exit 1 unless workspace coverage is `complete`. |
+| `--allow-empty` | Exit 0 when no skill is found. Without this flag, an empty scan exits 1. |
 | `--quiet-mode` | Enable quiet mode: write to file only, no stdout output. |
 | `--quiet-output PATH` | Quiet mode output file path. Implies `--quiet-mode` when provided. |
 
@@ -70,6 +71,10 @@ razin scan -r . -o output/ --profile balanced
 | `--min-severity` with `--security-only` | Both filters are applied to stdout and artifact outputs. |
 | `--min-severity` / `--security-only` with `--fail-on` / `--fail-on-score` | Exit logic uses all findings from the scan, not filtered output. |
 | `--require-complete-coverage` with output filters | Exit logic uses workspace coverage before filtering; `incomplete` and `not-evaluated` both fail. |
+| `--allow-empty` with `--require-complete-coverage` | Valid. The coverage gate wins, so an empty scan still exits `1`. |
+| `--allow-empty` with `--fail-on` / `--fail-on-score` | Valid. The gates apply unchanged when a skill is found. |
+| `--allow-empty` with `--profile audit` | Allowed. `--allow-empty` is redundant because `audit` never blocks. |
+| `--allow-empty` with `--no-stdout` / `--quiet-mode` | Valid. The warning that nothing was scanned still goes to stderr. |
 | `--quiet-mode` without `--quiet-output` | Invalid unless config provides `quiet_mode.output_path`. Returns exit code `2`. |
 | `--quiet-output PATH` without `--quiet-mode` | Valid. `--quiet-output` implies quiet mode. |
 | `--quiet-mode` with `-o` / `--output-format` / `--group-by` / `--summary-only` | Invalid. Quiet mode conflicts with these output flags. Returns exit code `2`. |
@@ -81,6 +86,7 @@ razin scan -r . -o output/ --profile balanced
 - Preflight validation always runs before scanning:
   - explicit config file validation (`--config`)
   - custom rule source validation
+- Skill files are found by name in any letter case, so `skill.md` and `Skill.md` are scanned like `SKILL.md`.
 - `--group-by` changes stdout rendering only. It does not regroup JSON/CSV/SARIF artifacts.
 - If `--output-dir` is omitted, no scan artifact files are written.
 - `--mcp-allowlist` values are normalized to domains and replace `mcp_allowlist_domains` for that run.
@@ -188,7 +194,7 @@ contract and threat boundary.
 For automation and CI:
 
 - `0`: success, thresholds not exceeded, or sandbox simulation artifact written
-- `1`: scan threshold/runtime failure or sandbox backend failure
+- `1`: scan threshold/runtime failure, [no skill found](ci-and-exit-codes.md#empty-scans), or sandbox backend failure
 - `2`: CLI/config/preflight or sandbox artifact/approval validation error
 
 ## Common recipes

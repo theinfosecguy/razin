@@ -282,6 +282,14 @@ class ScanResult:
     purpose_alignment_counts: dict[PurposeAlignmentVerdict, int] = field(default_factory=dict)
 
     @property
+    def is_empty(self) -> bool:
+        """Return True when no skill was found.
+
+        Skills that were found but skipped are coverage gaps, not an empty scan.
+        """
+        return self.scanned_files == 0
+
+    @property
     def assessment_counts(self) -> dict[AssessmentState, int]:
         """Return deprecated v2 composite counts for Python compatibility."""
         states: tuple[AssessmentState, ...] = (
