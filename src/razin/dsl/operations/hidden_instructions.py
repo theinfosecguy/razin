@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from razin.constants.detectors import UPPERCASE_TOKEN_PATTERN, URL_PATTERN
+from razin.constants.emoji import EMOJI_SEQUENCE_PATTERN
 from razin.model import Evidence, FindingCandidate
 from razin.types.dsl import EvalContext
 
@@ -83,12 +84,17 @@ def run_hidden_instruction_scan(
     ]
 
 
+def _without_emoji_sequences(text: str) -> str:
+    """Drop well-formed emoji so their selectors and joiners are not treated as hidden text."""
+    return EMOJI_SEQUENCE_PATTERN.sub("", text)
+
+
 def _detect_zero_width_chars(text: str, chars: frozenset[int]) -> set[str]:
-    """Return human-readable names for any zero-width characters found in text."""
+    """Return human-readable names for zero-width characters outside emoji sequences."""
     import unicodedata
 
     found: set[str] = set()
-    for ch in text:
+    for ch in _without_emoji_sequences(text):
         if ord(ch) in chars:
             name = unicodedata.name(ch, f"U+{ord(ch):04X}")
             found.add(name)
@@ -96,9 +102,9 @@ def _detect_zero_width_chars(text: str, chars: frozenset[int]) -> set[str]:
 
 
 def _zwc_evidence(text: str, chars: frozenset[int]) -> tuple[int, str]:
-    """Return (line_number, snippet) for the first zero-width character occurrence."""
+    """Return (line_number, snippet) for the first zero-width character outside emoji sequences."""
     for line_num, line in enumerate(text.splitlines(), start=1):
-        for ch in line:
+        for ch in _without_emoji_sequences(line):
             if ord(ch) in chars:
                 return line_num, repr(line.strip())[:200]
     return 1, ""

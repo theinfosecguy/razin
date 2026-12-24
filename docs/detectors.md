@@ -110,7 +110,7 @@ Whole-package analysis adds these public rule IDs:
 - `NET_UNKNOWN_DOMAIN` and `NET_DOC_DOMAIN` apply local-host suppression in `balanced`/`audit` profiles.
 - `strict_subdomains: true` requires exact domain matches for allowlist checks.
 - User policy denylist matches remain review findings; only separately configured known-bad IOC rules can make a maliciousness claim.
-- `HIDDEN_INSTRUCTION` flags invisible Unicode tags (`U+E0000`–`U+E007F`) and variation selectors (`U+FE00`–`U+FE0F`, `U+E0100`–`U+E01EF`) alongside the existing zero-width characters. This presence-based check also flags legitimate emoji and ideographic variation sequences; a finding requests review and does not establish malicious intent.
+- `HIDDEN_INSTRUCTION` flags invisible Unicode tags (`U+E0000`–`U+E007F`) and variation selectors (`U+FE00`–`U+FE0F`, `U+E0100`–`U+E01EF`) alongside the existing zero-width characters. Selectors and joiners inside a well-formed emoji (such as ⚠️, 1️⃣ or 👨‍💻) are ignored; repeated, trailing or misplaced ones are still flagged. The check also flags ideographic variation sequences and subdivision flags built from tag characters; a finding requests review and does not establish malicious intent.
 
 ### MCP precedence and suppression
 

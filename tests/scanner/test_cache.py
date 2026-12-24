@@ -96,3 +96,11 @@ def test_cache_invalidates_before_hidden_unicode_coverage(tmp_path: Path) -> Non
     cache_path.write_text('{"version":5,"namespaces":{"stale":{"files":{}}}}', encoding="utf-8")
 
     assert load_cache(cache_path) == new_cache()
+
+
+def test_cache_invalidates_before_false_positive_fixes(tmp_path: Path) -> None:
+    """Version 6 findings predate the emoji-aware invisible character check."""
+    cache_path = tmp_path / ".razin-cache.json"
+    cache_path.write_text('{"version":6,"namespaces":{"stale":{"files":{}}}}', encoding="utf-8")
+
+    assert load_cache(cache_path) == new_cache()
