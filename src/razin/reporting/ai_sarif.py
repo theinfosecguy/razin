@@ -22,7 +22,7 @@ from razin.constants.ai_review import (
 from razin.constants.reporting import SARIF_FINDINGS_FILENAME, SARIF_TEMP_PREFIX, SARIF_TEMP_SUFFIX
 from razin.io import write_text_atomic
 from razin.model.ai_review import AiAssessment, AiConcern, AiReviewResult, AiSkillReview
-from razin.reporting.sarif_writer import sarif_message_text
+from razin.reporting.sarif_writer import sarif_message_text, sarif_uri
 
 
 def append_ai_review_run(out_root: Path, workspace_root: Path, result: AiReviewResult) -> None:
@@ -149,7 +149,7 @@ def _rule(rule_id: str) -> dict[str, Any]:
 
 def _location(path: Path, region: dict[str, object]) -> dict[str, Any]:
     """Return a location with the same path format as the deterministic findings."""
-    return {"physicalLocation": {"artifactLocation": {"uri": str(path)}, "region": region}}
+    return {"physicalLocation": {"artifactLocation": {"uri": sarif_uri(str(path))}, "region": region}}
 
 
 def _fingerprint(*parts: str) -> str:

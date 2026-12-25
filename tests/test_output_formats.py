@@ -255,6 +255,20 @@ class TestSarifWriter:
         messages = [result["message"]["text"] for result in results if result["ruleId"] == "MCP_ENDPOINT"]
         assert messages == ["Documentation references MCP endpoint 'https://api.vendor.test/{{tenant}}/mcp'."]
 
+    @pytest.mark.parametrize(
+        ("path", "uri"),
+        [
+            pytest.param("/repo/my skills/SKILL.md", "file:///repo/my%20skills/SKILL.md", id="absolute"),
+            pytest.param("my skills/SKILL.md", "my%20skills/SKILL.md", id="relative"),
+            pytest.param("/repo/a#b%20c/SKILL.md", "file:///repo/a%23b%2520c/SKILL.md", id="reserved-characters"),
+            pytest.param("/repo/\udcff/SKILL.md", "file:///repo/%FF/SKILL.md", id="undecodable-name"),
+            pytest.param("", "", id="no-path"),
+        ],
+    )
+    def test_sarif_location_is_a_uri(self, path: str, uri: str) -> None:
+        result = build_sarif_envelope([_make_finding(path=path)])["runs"][0]["results"][0]
+        assert result["locations"][0]["physicalLocation"]["artifactLocation"] == {"uri": uri}
+
     def test_sarif_empty_findings(self) -> None:
         envelope = build_sarif_envelope([])
         assert envelope["runs"][0]["results"] == []

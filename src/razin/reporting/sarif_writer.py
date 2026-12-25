@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from razin import __version__
 from razin.constants.reporting import (
@@ -23,12 +25,21 @@ from razin.types import RuleDisableSource, Severity
 
 
 def sarif_message_text(text: str) -> str:
-    """Return text that SARIF viewers show as it is.
+    """Return text in the form that SARIF requires for a plain message.
 
     Messages can repeat text from a hostile skill, so links are broken up.
     SARIF reads ``{0}`` as a placeholder, so literal braces are doubled.
     """
     return text.replace("](", "] (").replace("{", "{{").replace("}", "}}")
+
+
+def sarif_uri(path: str) -> str:
+    """Return the URI of a file.
+
+    Code scanning only turns ``file://`` URIs into paths of the repository. It
+    does not match a plain absolute path to a file.
+    """
+    return Path(path).as_uri() if Path(path).is_absolute() else quote(os.fsencode(path))
 
 
 def _build_sarif_result(finding: Finding) -> dict[str, Any]:
@@ -40,7 +51,7 @@ def _build_sarif_result(finding: Finding) -> dict[str, Any]:
         "locations": [
             {
                 "physicalLocation": {
-                    "artifactLocation": {"uri": finding.evidence.path},
+                    "artifactLocation": {"uri": sarif_uri(finding.evidence.path)},
                 },
             },
         ],

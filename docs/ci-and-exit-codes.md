@@ -119,6 +119,25 @@ razin scan -r . -R ./enterprise-rules --rules-mode overlay --duplicate-policy ov
       --fail-on-score 50
 ```
 
+## Upload to GitHub code scanning
+
+The job needs the permission `security-events: write`.
+
+```yaml
+- name: Run Razin
+  run: razin scan --root . --output-dir output/ --output-format sarif --fail-on high
+
+- name: Upload results
+  if: always()
+  uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: output/findings.sarif
+```
+
+- `if: always()` also uploads the results when a gate fails.
+- If Razin runs in a container, set `checkout_path` to the path of the repository inside the container,
+  for example `/work`. Otherwise GitHub cannot match the alerts to files.
+
 ## Quiet mode in CI
 
 Quiet mode is designed for CI and automation pipelines that need machine-ingestible output without terminal noise.
