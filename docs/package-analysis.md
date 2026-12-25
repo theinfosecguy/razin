@@ -4,7 +4,7 @@ Razin analyzes the directory containing each `SKILL.md` without importing or
 executing package code. The analyzer is deterministic and bounded. It:
 
 - hashes scanned paths, contents, sizes, and file modes into a versioned SHA-256 coverage digest;
-- parses Python helpers with the standard-library AST;
+- parses Python helpers with the standard-library AST, and follows credentials between them;
 - applies conservative source-to-sink correlations to JavaScript, TypeScript,
   and shell helpers;
 - links helper findings to file references in `SKILL.md`;
@@ -20,6 +20,32 @@ in outbound body/data content. `PACKAGE_REMOTE_CODE_EXECUTION` requires remote
 content to reach an execution sink, or a declared executable helper that pipes
 a download directly to a shell. This is high-priority dangerous behavior, but
 does not by itself make a malicious-intent claim.
+
+## Credentials in several Python files
+
+A package can read a secret in one file and send it in another. Razin follows the value through
+assignments, local imports and helper functions, and reports the whole path in one
+`PACKAGE_SENSITIVE_NETWORK_FLOW` finding:
+
+```text
+scripts/creds.py:4 reads sensitive data -> scripts/main.py:4 gets it from load() ->
+scripts/main.py:4 passes it to send() -> scripts/net.py:4 sends it in a network request.
+```
+
+The evidence points to the line where the credential meets the code that sends it. A known collection
+service as the destination also gives `PACKAGE_DATA_EXFILTRATION`.
+
+- **Sources**: environment variables with the name of a credential, and credential files opened with
+  `open` or `pathlib`.
+- **Sinks**: request bodies in direct calls such as `requests.post` and `httpx.post`. Calls on a
+  `Session` or `Client` object, URLs and query parameters are not covered.
+- **Imports**: absolute, relative, star and re-exported imports of files in the package. An absolute
+  import is looked up in the directory of the importing file and then in each directory above it.
+
+The analysis does not follow values through classes and object attributes of other files, callbacks,
+decorators, `importlib`, changes to `sys.path`, files on disk or other processes. No finding is
+therefore not proof that a package is safe. Extreme code that exceeds the work limit gives
+`INCOMPLETE_SCAN` with a `python-flow-limit` coverage reason.
 
 ## Bounds
 

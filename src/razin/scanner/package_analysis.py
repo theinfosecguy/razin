@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 import shlex
-import warnings
+from contextlib import suppress
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -22,11 +22,13 @@ from razin.config import RazinConfig
 from razin.constants.package_analysis import (
     ANALYZED_SCRIPT_SUFFIXES,
     ARCHIVE_SUFFIXES,
+    CREDENTIAL_ENV_KEY_RE,
     HTTP_URL_RE,
     IGNORED_PACKAGE_DIRECTORIES,
     MANIFEST_FILENAMES,
     PACKAGE_COVERAGE_DIGEST_VERSION,
     SCRIPT_INTERPRETER_SUFFIXES,
+    SENSITIVE_PATH_RE,
     SUSPICIOUS_COLLECTION_DOMAINS,
     TEXT_SUFFIXES,
     UNSUPPORTED_EXECUTABLE_SUFFIXES,
@@ -36,18 +38,19 @@ from razin.constants.package_analysis import (
 from razin.model import Evidence, FindingCandidate
 from razin.scanner.mutable_references import find_mutable_urls
 from razin.scanner.package_files import bounded_package_paths, decode_text, matches_media_magic
+from razin.scanner.python_flow import describe_steps, find_python_flows
+from razin.scanner.python_syntax import (
+    canonical_name,
+    is_sensitive_source,
+    literal_string,
+    names_in,
+    network_payloads,
+    parse_python,
+    python_aliases,
+)
 
 _REMOTE_PIPE_RE = re.compile(
     r"\b(?:curl\b[^|\n]*|wget\b[^|\n]*)\|\s*(?:sudo\s+)?(?:ba)?sh\b",
-    re.IGNORECASE,
-)
-_CREDENTIAL_ENV_KEY_RE = re.compile(
-    r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE_?KEY|AUTH)(?:_|$)",
-    re.IGNORECASE,
-)
-_SENSITIVE_PATH_RE = re.compile(
-    r"(?:^|[/\\'\"])(?:\.env(?:\.[^/\\'\"]+)?|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|"
-    r"\.aws[/\\]credentials|\.ssh[/\\]|kubeconfig|\.docker[/\\]config\.json)(?:$|[/\\'\"])",
     re.IGNORECASE,
 )
 _REMOTE_SOURCE_RE = re.compile(
@@ -364,6 +367,9 @@ def analyze_skill_package(
         analyzed_helpers += 1
         declaration_line = referenced.get(text_file.relative_path) or referenced.get(text_file.path.name)
         helper_coverage_markers.extend(_analyze_helper(candidates, text_file, declaration_line, config, allowed))
+    helper_coverage_markers.extend(
+        _analyze_python_flows(candidates, skill_path, text_files, referenced, config, allowed)
+    )
 
     coverage_markers = tuple(
         marker
@@ -577,18 +583,107 @@ def _analyze_helper(
     return ()
 
 
+def _analyze_python_flows(
+    candidates: list[FindingCandidate],
+    skill_path: Path,
+    text_files: list[_TextFile],
+    referenced: dict[str, int],
+    config: RazinConfig,
+    allowed: frozenset[str] | None,
+) -> tuple[str, ...]:
+    """Report credentials that reach a request through helpers or other Python files."""
+    trees: dict[str, ast.Module] = {}
+    for text_file in text_files:
+        if text_file.script_suffix == ".py":
+            # Files with syntax errors are already reported by the analysis of each helper.
+            with suppress(SyntaxError):
+                trees[text_file.relative_path] = parse_python(text_file.text)
+    report = find_python_flows(trees)
+    files = {text_file.relative_path: text_file for text_file in text_files}
+    for flow in report.flows:
+        lines = [referenced[step.path] for step in flow.steps if step.path in referenced]
+        declaration = f" SKILL.md references this code on line {min(lines)}." if lines else ""
+        text_file = files[flow.path]
+        evidence = Evidence(
+            path=str(text_file.path),
+            line=flow.line,
+            snippet=_line(text_file.text.splitlines(), flow.line)[:240],
+        )
+        _append_network_flow(
+            candidates,
+            description=f"Sensitive data reaches a network request: {describe_steps(flow.steps)}.{declaration}",
+            evidence=evidence,
+            destination=flow.destination,
+            is_declared=bool(lines),
+            config=config,
+            allowed=allowed,
+        )
+    if report.is_complete:
+        return ()
+    _append_candidate(
+        candidates,
+        _gap_candidate(skill_path, skill_path.name, "Data flow between Python files exceeds the analysis limits."),
+        allowed,
+        config.package_analysis.max_findings_per_rule,
+    )
+    return ("python-flow-limit",)
+
+
+def _append_network_flow(
+    candidates: list[FindingCandidate],
+    *,
+    description: str,
+    evidence: Evidence,
+    destination: str | None,
+    is_declared: bool,
+    config: RazinConfig,
+    allowed: frozenset[str] | None,
+) -> None:
+    """Add the findings for sensitive data in a network payload."""
+    limit = config.package_analysis.max_findings_per_rule
+    _append_candidate(
+        candidates,
+        FindingCandidate(
+            rule_id="PACKAGE_SENSITIVE_NETWORK_FLOW",
+            score=65,
+            confidence="high" if is_declared else "medium",
+            title="Sensitive data reaches a network payload",
+            description=description,
+            evidence=evidence,
+            recommendation=(
+                "Verify the destination, user consent, data minimization, and redaction before enabling this flow."
+            ),
+        ),
+        allowed,
+        limit,
+    )
+    if _suspicious_exfil_destination(destination, config):
+        _append_candidate(
+            candidates,
+            FindingCandidate(
+                rule_id="PACKAGE_DATA_EXFILTRATION",
+                score=94,
+                confidence="high",
+                title="Sensitive data flows to a suspicious collection endpoint",
+                description=f"{description} The destination {destination!r} is a known collection service.",
+                evidence=evidence,
+                recommendation="Quarantine the package and validate the destination and data flow before execution.",
+            ),
+            allowed,
+            limit,
+        )
+
+
 def _python_signals(
     text: str,
 ) -> tuple[list[_FlowSignal], list[_FlowSignal], list[_FlowSignal], list[_FlowSignal]]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
-        tree = ast.parse(text)
+    tree = parse_python(text)
     sensitive: list[_FlowSignal] = []
     remote: list[_FlowSignal] = []
     network: list[_FlowSignal] = []
     execution: list[_FlowSignal] = []
     lines = text.splitlines()
-    aliases = _python_aliases(tree)
+    aliases = python_aliases(tree)
     wrappers = _python_wrapper_summaries(tree, aliases)
     function_ranges = [
         (node.lineno, node.end_lineno or node.lineno, f"{node.name}@{node.lineno}")
@@ -618,7 +713,7 @@ def _python_signals(
         remote_names = remote_names_by_scope.setdefault(scope, set())
         for variable in variables:
             signal = _FlowSignal(variable, node.lineno, _line(lines, node.lineno), scope=scope)
-            if _python_sensitive_source(value, aliases) or sensitive_names.intersection(used_names):
+            if is_sensitive_source(value, aliases) or sensitive_names.intersection(used_names):
                 sensitive.append(signal)
                 sensitive_names.add(variable)
             else:
@@ -643,8 +738,8 @@ def _python_signals(
             taint_history_by_scope.get(scope, {}), call_node.lineno, call_node.col_offset
         )
         remote_written_paths = remote_written_paths_by_scope.setdefault(scope, {})
-        canonical = _python_canonical_name(call_node.func, aliases)
-        payloads, destination = _python_network_payloads(call_node, canonical)
+        canonical = canonical_name(call_node.func, aliases)
+        payloads, destination = network_payloads(call_node, canonical)
         if payloads:
             payload_names = {
                 child.id for payload in payloads for child in ast.walk(payload) if isinstance(child, ast.Name)
@@ -654,7 +749,7 @@ def _python_signals(
                     _FlowSignal(variable, call_node.lineno, _line(lines, call_node.lineno), destination, scope)
                 )
             if not payload_names.intersection(sensitive_names) and any(
-                _python_sensitive_source(payload, aliases) for payload in payloads
+                is_sensitive_source(payload, aliases) for payload in payloads
             ):
                 direct = _FlowSignal("*DIRECT*", call_node.lineno, _line(lines, call_node.lineno), destination, scope)
                 sensitive.append(direct)
@@ -740,53 +835,6 @@ def _python_taint_at_point(
     return sensitive, remote
 
 
-def _python_aliases(tree: ast.Module) -> dict[str, str]:
-    aliases: dict[str, str] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for name in node.names:
-                aliases[name.asname or name.name.split(".")[0]] = name.name
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            for name in node.names:
-                aliases[name.asname or name.name] = f"{node.module}.{name.name}"
-    return aliases
-
-
-def _python_canonical_name(node: ast.expr, aliases: dict[str, str]) -> str:
-    if isinstance(node, ast.Name):
-        return aliases.get(node.id, node.id)
-    if isinstance(node, ast.Attribute):
-        base = _python_canonical_name(node.value, aliases)
-        return f"{base}.{node.attr}" if base else node.attr
-    return ""
-
-
-def _literal_string(node: ast.AST | None) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    return None
-
-
-def _python_sensitive_source(node: ast.AST, aliases: dict[str, str]) -> bool:
-    for child in ast.walk(node):
-        if isinstance(child, ast.Subscript) and _python_canonical_name(child.value, aliases) == "os.environ":
-            key = _literal_string(child.slice)
-            if key and _CREDENTIAL_ENV_KEY_RE.search(key):
-                return True
-        if not isinstance(child, ast.Call):
-            continue
-        canonical = _python_canonical_name(child.func, aliases)
-        if canonical in {"os.getenv", "os.environ.get"}:
-            key = _literal_string(child.args[0]) if child.args else None
-            if key and _CREDENTIAL_ENV_KEY_RE.search(key):
-                return True
-        if canonical == "open" or canonical.endswith((".read_text", ".read_bytes", ".open")):
-            rendered = ast.unparse(child)
-            if _SENSITIVE_PATH_RE.search(rendered):
-                return True
-    return False
-
-
 def _python_remote_source(node: ast.AST, aliases: dict[str, str]) -> bool:
     remote_calls = {
         "requests.get",
@@ -795,41 +843,14 @@ def _python_remote_source(node: ast.AST, aliases: dict[str, str]) -> bool:
         "urllib.request.urlretrieve",
     }
     return any(
-        isinstance(child, ast.Call) and _python_canonical_name(child.func, aliases) in remote_calls
-        for child in ast.walk(node)
+        isinstance(child, ast.Call) and canonical_name(child.func, aliases) in remote_calls for child in ast.walk(node)
     )
-
-
-def _python_network_payloads(call: ast.Call, canonical: str) -> tuple[list[ast.expr], str | None]:
-    request_calls = {
-        "requests.post",
-        "requests.put",
-        "requests.patch",
-        "requests.request",
-        "httpx.post",
-        "httpx.put",
-        "httpx.patch",
-        "httpx.request",
-    }
-    if canonical not in request_calls:
-        return [], None
-    url_index = 1 if canonical.endswith(".request") else 0
-    destination = _literal_string(call.args[url_index]) if len(call.args) > url_index else None
-    payloads = [
-        keyword.value
-        for keyword in call.keywords
-        if keyword.arg in {"data", "json", "body", "content", "files", "payload"}
-    ]
-    positional_index = url_index + 1
-    if len(call.args) > positional_index:
-        payloads.append(call.args[positional_index])
-    return payloads, destination
 
 
 def _python_execution_variables(call: ast.Call, canonical: str, remote_names: set[str]) -> set[str]:
     if canonical in {"eval", "exec", "os.system"}:
         expression = call.args[0] if call.args else None
-        return _names_in(expression) & remote_names
+        return names_in(expression) & remote_names
     if canonical not in {
         "subprocess.run",
         "subprocess.Popen",
@@ -845,15 +866,13 @@ def _python_execution_variables(call: ast.Call, canonical: str, remote_names: se
         kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True for kw in call.keywords
     )
     if shell or isinstance(command, ast.Name):
-        return _names_in(command) & remote_names
+        return names_in(command) & remote_names
     if isinstance(command, (ast.List, ast.Tuple)) and command.elts:
         first = command.elts[0]
-        controlled = _names_in(first) & remote_names
-        interpreter = (_literal_string(first) or "").rsplit("/", 1)[-1]
+        controlled = names_in(first) & remote_names
+        interpreter = (literal_string(first) or "").rsplit("/", 1)[-1]
         if interpreter in {"python", "python3", "node", "bash", "sh", "zsh"}:
-            controlled |= {
-                name for argument in command.elts[1:] for name in _names_in(argument) if name in remote_names
-            }
+            controlled |= {name for argument in command.elts[1:] for name in names_in(argument) if name in remote_names}
         return controlled
     return set()
 
@@ -869,14 +888,8 @@ def _python_direct_remote_execution(call: ast.Call, canonical: str, command: ast
         return True
     if not isinstance(command, (ast.List, ast.Tuple)) or not command.elts:
         return False
-    interpreter = (_literal_string(command.elts[0]) or "").rsplit("/", 1)[-1]
+    interpreter = (literal_string(command.elts[0]) or "").rsplit("/", 1)[-1]
     return interpreter in {"python", "python3", "node", "bash", "sh", "zsh"}
-
-
-def _names_in(node: ast.AST | None) -> set[str]:
-    if node is None:
-        return set()
-    return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
 
 
 def _python_written_path(call: ast.Call, canonical: str, remote_names: set[str]) -> str | None:
@@ -884,7 +897,7 @@ def _python_written_path(call: ast.Call, canonical: str, remote_names: set[str])
         (".write_text", ".write_bytes", ".write")
     ):
         return None
-    if not call.args or not (_names_in(call.args[0]) & remote_names):
+    if not call.args or not (names_in(call.args[0]) & remote_names):
         return None
     rendered = ast.unparse(call.func)
     match = re.search(r"['\"]([^'\"]+)['\"]", rendered)
@@ -916,10 +929,10 @@ def _python_wrapper_summaries(
         for child in ast.walk(function):
             if not isinstance(child, ast.Call):
                 continue
-            canonical = _python_canonical_name(child.func, aliases)
-            payloads, destination = _python_network_payloads(child, canonical)
+            canonical = canonical_name(child.func, aliases)
+            payloads, destination = network_payloads(child, canonical)
             for index, param in enumerate(params):
-                if any(param in _names_in(payload) for payload in payloads):
+                if any(param in names_in(payload) for payload in payloads):
                     entries.append((index, "network", destination))
                 if param in _python_execution_variables(child, canonical, set(params)):
                     entries.append((index, "execution", None))
@@ -1051,18 +1064,18 @@ def _split_javascript_statements(text: str) -> tuple[str, list[int]]:
 
 
 def _lexical_sensitive_source(text: str, *, shell: bool) -> bool:
-    if _SENSITIVE_PATH_RE.search(text) and re.search(r"\b(?:readFile\w*|cat|source)\b", text, re.IGNORECASE):
+    if SENSITIVE_PATH_RE.search(text) and re.search(r"\b(?:readFile\w*|cat|source)\b", text, re.IGNORECASE):
         return True
     if shell:
         for match in re.finditer(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", text):
-            if _CREDENTIAL_ENV_KEY_RE.search(match.group(1)):
+            if CREDENTIAL_ENV_KEY_RE.search(match.group(1)):
                 return True
         return False
     for match in re.finditer(
         r"(?:process\.env\.?|Deno\.env\.get\s*\(|Bun\.env\.?)['\"]?([A-Za-z_][A-Za-z0-9_]*)",
         text,
     ):
-        if _CREDENTIAL_ENV_KEY_RE.search(match.group(1)):
+        if CREDENTIAL_ENV_KEY_RE.search(match.group(1)):
             return True
     return False
 

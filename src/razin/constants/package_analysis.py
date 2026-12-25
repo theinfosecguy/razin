@@ -164,3 +164,14 @@ SUSPICIOUS_COLLECTION_DOMAINS: frozenset[str] = frozenset(
 
 HTTP_URL_RE: Pattern[str] = re.compile(r"https?://[^\s<>()\[\]{}'\"`]+", re.IGNORECASE)
 URL_TRAILING_PUNCTUATION: str = ".,;:"
+
+# Names and paths that usually hold credentials.
+CREDENTIAL_ENV_KEY_RE: Pattern[str] = re.compile(
+    r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE_?KEY|AUTH)(?:_|$)",
+    re.IGNORECASE,
+)
+SENSITIVE_PATH_RE: Pattern[str] = re.compile(
+    r"(?:^|[/\\'\"])(?:\.env(?:\.[^/\\'\"]+)?|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|"
+    r"\.aws[/\\]credentials|\.ssh[/\\]|kubeconfig|\.docker[/\\]config\.json)(?:$|[/\\'\"])",
+    re.IGNORECASE,
+)
