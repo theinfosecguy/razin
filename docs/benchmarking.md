@@ -100,6 +100,52 @@ balanced accuracy, Matthews correlation coefficient, fold ranges, majority
 comparison, and per-feature log-odds contributions. This remains a research
 diagnostic, not a deployable malicious-skill classifier.
 
+## AI review evaluation
+
+`scripts/evaluate_ai.py` shows what the [AI review](ai-review.md) adds to a static scan, and what it
+costs. It scores static only and static plus each provider on identical cases.
+
+```bash
+export DEEPSEEK_API_KEY=...
+export ANTHROPIC_API_KEY=...
+
+uv run python -m scripts.evaluate_ai \
+  --manifest /tmp/malskillbench-manifest.json \
+  --providers claude deepseek \
+  --sample 30 \
+  --output benchmark-results/ai-evaluation.json
+```
+
+This sends the selected skills to the providers, and they charge for every run. Use `--dry-run` first
+to see the number of reviews and the size of the input without sending anything. Check that the
+license of a corpus allows you to share it with a provider.
+
+| Option | Meaning |
+| --- | --- |
+| `--runs N` | Reviews per case and provider. Default: 3, because answers vary. |
+| `--sample N` | Use `N` random cases per label. Default: all cases. |
+| `--seed N` | Seed for `--sample`. The same manifest, size and seed select the same cases. |
+| `--model PROVIDER=MODEL` | Use another model. Can be repeated. |
+
+Every case has one of three outcomes:
+
+- **flagged**: the static verdict is `review-required` or higher, or the AI verdict is `suspicious` or
+  `malicious`.
+- **clear**: every part of the scan was complete and found nothing.
+- **unresolved**: nothing was flagged, but the static coverage was incomplete, or the AI review was
+  partial or failed. It counts neither as a caught attack nor as a cleared skill.
+
+The command prints a Markdown table with the attacks caught, false alarms, unresolved cases, reviews
+without an answer, changed verdicts, tokens and runtime. Values are the median of all runs, with the
+lowest and highest run in brackets. The JSON report also holds the verdict of every case in every run.
+It is saved after each run, so an interruption loses only the current one.
+
+The exit code is `1` when a provider answered no review in a run, and `2` for invalid input. The
+remaining runs of that provider are then skipped.
+
+Small samples are only a rough guide. The result also depends on the corpus: public benchmark skills can
+be part of the training data of a model.
+
 ## Manifest format
 
 ```json

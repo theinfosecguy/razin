@@ -45,6 +45,8 @@ scripts/*
 !scripts/build_malskillbench_manifest.py
 !scripts/evaluate_corpus.py
 !scripts/evaluate_baseline.py
+!scripts/ai_evaluation/
+!scripts/evaluate_ai.py
 .claude/
 tmp/
 sprints/
