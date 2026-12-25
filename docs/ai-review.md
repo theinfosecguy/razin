@@ -81,27 +81,40 @@ never fails a run.
 
 ## Model choice
 
-Models differ a lot. In a check with 60 malicious and 60 harmless skills from MaliciousSkillBench,
-counting `suspicious` and `malicious` as flagged:
+Models differ a lot. In a check through the live APIs with 30 malicious and 30 harmless skills from
+MaliciousSkillBench, counting `suspicious` and `malicious` as flagged:
 
-| Model | Malicious flagged | Harmless flagged |
-| --- | --- | --- |
-| `claude-opus-5-6` | 57 | 2 |
-| `deepseek-flash` | 54 to 59 (three runs) | 9 to 11 |
-| `deepseek-v4-pro` | 26 | 9 |
+| Model | Malicious flagged | Malicious declined | Harmless flagged |
+| --- | --- | --- | --- |
+| `claude-opus-5-6` (one run) | 24 | 5 | 0 |
+| `deepseek-flash` (three runs) | 29 | 0 | 5 to 7 |
 
-This is a small sample, so treat it as a rough guide and test another model before you use it as a
-gate.
+Claude raised no false alarm but [declined](#when-claude-declines) every sixth attack. This is a small
+sample, so treat it as a rough guide and test another model before you use it as a gate. For example,
+`deepseek-v4-pro` flagged only 26 of 60 attacks in an earlier check.
 
 To compare models on your own cases, use the
 [AI review evaluation](benchmarking.md#ai-review-evaluation).
+
+## When Claude declines
+
+Claude can decline to review a skill because of its content. This happens most with obvious attacks,
+such as a command that sends a private key to a server. Razin then asks an earlier model of the same
+family once, but that model often declines too. The review is then `failed`, and the reason says that
+the skill was not cleared.
+
+- **A declined skill is not a safe skill.** Use `--fail-on-ai`, because without it a failed review does
+  not change the exit code.
+- Check the skill by hand, or review it with `--ai-review deepseek`. Razin never changes the provider by
+  itself, because that would send your files to another company.
+- If your organization does security work, it can apply to Anthropic's
+  [Cyber Verification Program](https://support.claude.com/en/articles/14604842). The approval must cover
+  the organization that owns the API key. Some requests can still be declined.
 
 ## Limits
 
 - Skill text is untrusted and can try to influence the model. Razin puts it between random markers,
   shows invisible characters as code points, and raises a `benign` verdict to `suspicious` when the
   model itself reports manipulation or a severe concern. This lowers the risk but does not remove it.
-- Claude can decline security content. Razin then asks an earlier model of the same family once, and
-  the report names the model that answered. If that model declines too, the review is `failed`.
 - The model cannot see files that a skill downloads later or refers to but does not contain.
 - The review is not available in quiet mode, and AI results are not part of CSV output.

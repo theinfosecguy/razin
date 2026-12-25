@@ -80,7 +80,11 @@ def test_refusal_by_every_model_is_a_failure(tmp_path: Path, provider: FakeProvi
 
     review = _review(tmp_path, claude).reviews[0]
 
-    assert (review.status, review.reason) == ("failed", "claude-opus-5-5 declined to review (cyber)")
+    assert (review.status, review.reason) == (
+        "failed",
+        "claude-opus-5-5 declined to review (cyber); the skill was not cleared, "
+        "so check it by hand or review it with --ai-review deepseek",
+    )
 
 
 def test_rejected_key_stops_the_run(tmp_path: Path, provider: FakeProvider, claude: AiProviderSpec) -> None:
