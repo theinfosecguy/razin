@@ -71,7 +71,8 @@ def _string_list(value: object, *, field: str) -> list[str]:
     return value
 
 
-def _resolve_manifest(manifest_path: Path) -> tuple[dict[str, Any], Path, list[dict[str, Any]]]:
+def resolve_manifest(manifest_path: Path) -> tuple[dict[str, Any], Path, list[dict[str, Any]]]:
+    """Return the manifest, its corpus root and its validated samples."""
     manifest = _load_json_object(manifest_path, kind="manifest")
     if manifest.get("schema_version") != MANIFEST_SCHEMA_VERSION:
         raise BenchmarkError(f"manifest.schema_version must be {MANIFEST_SCHEMA_VERSION!r}")
@@ -152,7 +153,8 @@ def _resolve_manifest(manifest_path: Path) -> tuple[dict[str, Any], Path, list[d
     return manifest, corpus_root, samples
 
 
-def _scanner_options(manifest: dict[str, Any], manifest_path: Path, corpus_root: Path) -> dict[str, Any]:
+def scanner_options(manifest: dict[str, Any], manifest_path: Path, corpus_root: Path) -> dict[str, Any]:
+    """Return the validated scan settings of a manifest."""
     raw = manifest.get("scanner", {})
     if not isinstance(raw, dict):
         raise BenchmarkError("manifest.scanner must be an object")
@@ -440,8 +442,8 @@ def _corpus_sha256(corpus_root: Path, samples: list[dict[str, Any]]) -> str:
 def evaluate(manifest_path: Path, gates_path: Path | None = None) -> dict[str, Any]:
     """Run a complete, non-executing manifest evaluation."""
     manifest_path = manifest_path.resolve()
-    manifest, corpus_root, samples = _resolve_manifest(manifest_path)
-    options = _scanner_options(manifest, manifest_path, corpus_root)
+    manifest, corpus_root, samples = resolve_manifest(manifest_path)
+    options = scanner_options(manifest, manifest_path, corpus_root)
 
     temporary_config_dir = tempfile.TemporaryDirectory(prefix="razin-benchmark-config-")
     trusted_config = options["config_path"]

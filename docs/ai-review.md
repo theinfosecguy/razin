@@ -90,6 +90,9 @@ counting `suspicious` and `malicious` as flagged:
 This is a small sample, so treat it as a rough guide and test another model before you use it as a
 gate.
 
+To compare models on your own cases, use the
+[AI review evaluation](benchmarking.md#ai-review-evaluation).
+
 ## Limits
 
 - Skill text is untrusted and can try to influence the model. Razin puts it between random markers,
