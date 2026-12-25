@@ -52,11 +52,12 @@ def test_ai_findings_are_a_separate_run(tmp_path: Path, provider: FakeProvider) 
     assert [run["tool"]["driver"]["name"] for run in runs] == ["RAZIN", "RAZIN AI review"]
     assert result["ruleId"] == "ai-review/data-exfiltration"
     assert result["locations"][0]["physicalLocation"] == {
-        "artifactLocation": {"uri": str(skill.resolve())},
+        "artifactLocation": {"uri": skill.resolve().as_uri()},
         "region": {"startLine": 6, "snippet": {"text": STEAL}},
     }
-    assert static[0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == str(
-        skill.resolve()
+    assert (
+        static[0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        == skill.resolve().as_uri()
     )
     assert result["properties"] == {
         "skill": "tool",

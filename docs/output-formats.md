@@ -83,6 +83,8 @@ SARIF details:
   - optional `filter`
   - optional `ruleOverrides`
   - optional `rules_executed`, `rules_disabled`, `disable_sources`
+- File locations are `file://` URIs. GitHub code scanning turns them into paths of the repository.
+- In message texts, literal braces are doubled (`{{0}}`), as SARIF requires, and links are broken up
 
 ### AI review in SARIF
 
