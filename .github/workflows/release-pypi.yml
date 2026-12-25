@@ -53,11 +53,12 @@ jobs:
         uses: actions/github-script@v7
         env:
           PKG_VERSION: ${{ steps.version.outputs.value }}
-          GITHUB_REF_NAME: ${{ github.ref }}
+          # Not GITHUB_REF_NAME: the runner ignores new values for its default variables.
+          RELEASE_REF: ${{ github.ref }}
         with:
           script: |
             const version = process.env.PKG_VERSION;
-            const ref = process.env.GITHUB_REF_NAME;
+            const ref = process.env.RELEASE_REF;
             const pkg = process.env.PACKAGE_NAME;
 
             if (!version) {
