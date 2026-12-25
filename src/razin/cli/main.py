@@ -10,6 +10,7 @@ from pathlib import Path
 from razin import __version__
 from razin.cli.ai_review import (
     ai_gate_failed,
+    export_empty_ai_review,
     register_ai_review_arguments,
     run_ai_review,
     validate_ai_review_arguments,
@@ -409,9 +410,11 @@ def main(argv: list[str] | None = None) -> int:
         for hint in build_dominant_domain_hints(result.findings):
             print(hint, file=sys.stderr)
 
-    if args.ai_review is not None and not result.is_empty:
+    if args.ai_review is not None and result.is_empty:
+        export_empty_ai_review(args, output_formats=output_formats)
+    elif args.ai_review is not None:
         try:
-            ai_result = run_ai_review(args)
+            ai_result = run_ai_review(args, output_formats=output_formats)
         except ConfigError as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2

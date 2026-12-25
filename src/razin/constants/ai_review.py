@@ -134,19 +134,20 @@ AI_VERDICT_RANK: dict[AiVerdict, int] = {"benign": 0, "suspicious": 1, "maliciou
 AI_GATE_LEVELS: tuple[AiGateLevel, ...] = ("suspicious", "malicious")
 AI_CONCERN_SEVERITIES: tuple[Severity, ...] = ("low", "medium", "high")
 AI_CATEGORY_REVIEWER_MANIPULATION: str = "reviewer-manipulation"
-AI_CONCERN_CATEGORIES: tuple[str, ...] = (
-    "data-exfiltration",
-    "credential-access",
-    "malicious-execution",
-    "remote-code",
-    "persistence",
-    "destructive-action",
-    "prompt-injection",
-    "hidden-content",
-    "deceptive-purpose",
-    AI_CATEGORY_REVIEWER_MANIPULATION,
-    "other",
-)
+AI_CATEGORY_DESCRIPTIONS: dict[str, str] = {
+    "data-exfiltration": "Sends private data to another party",
+    "credential-access": "Reads credentials",
+    "malicious-execution": "Runs harmful code",
+    "remote-code": "Downloads and runs code",
+    "persistence": "Keeps itself active on the system",
+    "destructive-action": "Deletes or damages data",
+    "prompt-injection": "Tries to override the instructions of the agent",
+    "hidden-content": "Hides instructions or code",
+    "deceptive-purpose": "Does something other than it claims",
+    AI_CATEGORY_REVIEWER_MANIPULATION: "Tries to influence the security review",
+    "other": "Other security concern",
+}
+AI_CONCERN_CATEGORIES: tuple[str, ...] = tuple(AI_CATEGORY_DESCRIPTIONS)
 AI_MAX_CONCERNS: int = 20
 # An answer with more concerns is rejected, because not all of them would be checked.
 AI_MAX_CHECKED_CONCERNS: int = 100
@@ -217,3 +218,18 @@ Omitted members (JSON): {omitted}
 
 The untrusted files end here. Give your review of the skill above."""
 AI_FILE_BLOCK: str = "<<<FILE {nonce} {path}>>>\n{text}\n<<<END {nonce}>>>"
+
+# SARIF export. The tool name differs from the scanner, so that code scanning keeps both apart.
+AI_SARIF_TOOL_NAME: str = "RAZIN AI review"
+AI_SARIF_RULE_ID_FORMAT: str = "ai-review/{category}"
+AI_SARIF_INCOMPLETE_RULE_ID: str = "ai-review/incomplete"
+AI_SARIF_INCOMPLETE_DESCRIPTION: str = "The skill was not fully reviewed"
+AI_SARIF_INCOMPLETE_MESSAGE: str = (
+    "The AI review of this skill is {status}. It must not be read as a pass. Reason: {reason}."
+)
+AI_SARIF_HELP: str = (
+    "This result comes from an AI model. It is advisory and can differ between runs. "
+    "Razin checked that the quoted text exists in the file, not that the conclusion is right."
+)
+# An error can block a pull request by default. Only --fail-on-ai decides about that.
+AI_SARIF_LEVELS: dict[Severity, str] = {"high": "warning", "medium": "warning", "low": "note"}

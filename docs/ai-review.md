@@ -58,6 +58,9 @@ Each skill gets a verdict of `benign`, `suspicious` or `malicious`, and a status
 With `--output-dir`, Razin writes `<skill>/ai_review.json`. Its schema is
 `schemas/ai_review.schema.json`.
 
+With `--output-format sarif`, AI concerns are also written to `findings.sarif` as
+[a separate run](output-formats.md#ai-review-in-sarif).
+
 - **Results can vary.** The same skill can get a different verdict in another run. Static findings
   stay deterministic.
 - **The review never changes static findings.** They, their gates and their scores are the same with
@@ -101,4 +104,4 @@ To compare models on your own cases, use the
 - Claude can decline security content. Razin then asks an earlier model of the same family once, and
   the report names the model that answered. If that model declines too, the review is `failed`.
 - The model cannot see files that a skill downloads later or refers to but does not contain.
-- The review is not available in quiet mode, and AI results are not part of CSV or SARIF output.
+- The review is not available in quiet mode, and AI results are not part of CSV output.
