@@ -18,6 +18,7 @@ from razin.constants.ai_review import (
     AI_INTERRUPTED_REASON,
     AI_MAX_ANSWER_ATTEMPTS,
     AI_MAX_CONCURRENCY,
+    AI_REFUSAL_REASON,
     NOT_REVIEWED_DISCOVERY,
     NOT_REVIEWED_LIMIT,
     NOT_REVIEWED_STOPPED,
@@ -132,7 +133,8 @@ class _Reviewer:
             except AiRefusalError as exc:
                 fallback = self._spec.fallback_for(model)
                 if fallback is None:
-                    return self._fail(skill, bundle, exc, usage)
+                    reason = AI_REFUSAL_REASON.format(error=exc)
+                    return self.outcome(skill, "failed", bundle=bundle, reason=reason, usage=usage)
                 model, attempts = fallback, 0
             except AiResponseError as exc:
                 if attempts >= AI_MAX_ANSWER_ATTEMPTS:

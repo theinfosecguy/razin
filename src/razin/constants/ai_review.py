@@ -81,6 +81,9 @@ OMITTED_TRUNCATED: str = "file-truncated"
 OMITTED_UNREADABLE: str = "file-unreadable"
 
 AI_INTERRUPTED_REASON: str = "interrupted"
+AI_REFUSAL_REASON: str = (
+    "{error}; the skill was not cleared, so check it by hand or review it with --ai-review deepseek"
+)
 NOT_REVIEWED_LIMIT: str = "not reviewed: --ai-max-skills limit reached"
 NOT_REVIEWED_DISCOVERY: str = "not reviewed: skill file was skipped by the scan"
 NOT_REVIEWED_STOPPED: str = "not reviewed: stopped after a provider error ({reason})"
