@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import os
 import re
 import shlex
 import warnings
@@ -26,20 +25,17 @@ from razin.constants.package_analysis import (
     HTTP_URL_RE,
     IGNORED_PACKAGE_DIRECTORIES,
     MANIFEST_FILENAMES,
-    MEDIA_CONTAINER_TYPES,
-    MEDIA_MAGIC_PREFIXES,
     PACKAGE_COVERAGE_DIGEST_VERSION,
     SCRIPT_INTERPRETER_SUFFIXES,
     SUSPICIOUS_COLLECTION_DOMAINS,
     TEXT_SUFFIXES,
-    UNSUPPORTED_BINARY_MAGIC_PREFIXES,
     UNSUPPORTED_EXECUTABLE_SUFFIXES,
     UNSUPPORTED_SOURCE_SUFFIXES,
     URL_TRAILING_PUNCTUATION,
 )
 from razin.model import Evidence, FindingCandidate
 from razin.scanner.mutable_references import find_mutable_urls
-from razin.utils import is_skill_markdown_name
+from razin.scanner.package_files import bounded_package_paths, decode_text, matches_media_magic
 
 _REMOTE_PIPE_RE = re.compile(
     r"\b(?:curl\b[^|\n]*|wget\b[^|\n]*)\|\s*(?:sudo\s+)?(?:ba)?sh\b",
@@ -148,7 +144,7 @@ def analyze_skill_package(
     max_total_bytes = analysis.max_total_mb * 1024 * 1024
     max_file_bytes = analysis.max_file_mb * 1024 * 1024
 
-    paths, enumeration_truncated, truncated_directories, ignored_directories, traversal_gaps = _bounded_package_paths(
+    paths, enumeration_truncated, truncated_directories, ignored_directories, traversal_gaps = bounded_package_paths(
         package_root,
         analysis.max_files,
         analysis.max_directories,
@@ -247,9 +243,9 @@ def analyze_skill_package(
             )
             continue
 
-        text = _decode_text(data)
+        text = decode_text(data)
         if text is None:
-            if not _matches_media_magic(suffix, data):
+            if not matches_media_magic(suffix, data):
                 dynamic_members.add(relative)
                 _append_candidate(
                     candidates,
@@ -433,112 +429,6 @@ def incomplete_skill_candidate(path: Path, reason: str) -> FindingCandidate:
         ),
         classification="informational",
     )
-
-
-def _bounded_package_paths(
-    root: Path,
-    max_files: int,
-    max_directories: int,
-    excluded_paths: tuple[Path, ...],
-) -> tuple[list[Path], bool, bool, tuple[str, ...], tuple[tuple[str, str], ...]]:
-    paths: list[Path] = []
-    truncated = False
-    directory_count = 0
-    ignored_directories: set[str] = set()
-    traversal_gaps: dict[str, str] = {}
-    excluded = tuple(
-        path.resolve() for path in excluded_paths if path.resolve() != root.resolve() and _is_within(path, root)
-    )
-
-    def onerror(error: OSError) -> None:
-        try:
-            relative = Path(error.filename).relative_to(root).as_posix() if error.filename else "."
-        except ValueError:
-            relative = "."
-        traversal_gaps[f"directory-read-error:{relative}"] = "Package directory could not be traversed."
-
-    for current, dirnames, filenames in os.walk(root, topdown=True, onerror=onerror, followlinks=False):
-        current_path = Path(current)
-        if any(_is_within(current_path, excluded_path) for excluded_path in excluded):
-            dirnames[:] = []
-            continue
-        directory_count += 1
-        if directory_count > max_directories:
-            return paths, truncated, True, tuple(sorted(ignored_directories)), tuple(sorted(traversal_gaps.items()))
-        symlinked_dirs = sorted(name for name in dirnames if (current_path / name).is_symlink())
-        paths.extend(current_path / name for name in symlinked_dirs)
-        if len(paths) > max_files:
-            return (
-                paths[:max_files],
-                True,
-                False,
-                tuple(sorted(ignored_directories)),
-                tuple(sorted(traversal_gaps.items())),
-            )
-        ignored_directories.update(
-            (current_path / name).relative_to(root).as_posix()
-            for name in dirnames
-            if name in IGNORED_PACKAGE_DIRECTORIES
-        )
-        dirnames[:] = sorted(
-            name
-            for name in dirnames
-            if name not in IGNORED_PACKAGE_DIRECTORIES
-            and name not in symlinked_dirs
-            and not any(_is_within(current_path / name, excluded_path) for excluded_path in excluded)
-        )
-        filenames.sort()
-        if current_path != root and any(is_skill_markdown_name(name) for name in filenames):
-            if "__pycache__" in current_path.relative_to(root).parts:
-                relative = current_path.relative_to(root).as_posix()
-                traversal_gaps[f"nested-skill-cache:{relative}"] = (
-                    "Nested skill in a Python cache directory was not analyzed as part of this package."
-                )
-            ignored_directories.add(current_path.relative_to(root).as_posix())
-            dirnames[:] = []
-            continue
-        for filename in filenames:
-            file_path = current_path / filename
-            if any(_is_within(file_path, excluded_path) for excluded_path in excluded):
-                continue
-            paths.append(file_path)
-            if len(paths) > max_files:
-                truncated = True
-                return (
-                    paths[:max_files],
-                    truncated,
-                    False,
-                    tuple(sorted(ignored_directories)),
-                    tuple(sorted(traversal_gaps.items())),
-                )
-    return paths, truncated, False, tuple(sorted(ignored_directories)), tuple(sorted(traversal_gaps.items()))
-
-
-def _is_within(path: Path, parent: Path) -> bool:
-    try:
-        path.resolve().relative_to(parent)
-    except ValueError:
-        return False
-    return True
-
-
-def _decode_text(data: bytes) -> str | None:
-    if b"\x00" in data[:8192]:
-        return None
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-
-
-def _matches_media_magic(suffix: str, data: bytes) -> bool:
-    if data.startswith(UNSUPPORTED_BINARY_MAGIC_PREFIXES):
-        return False
-    if suffix == ".webp":
-        return data.startswith(b"RIFF") and data[8:12] == b"WEBP"
-    if suffix in MEDIA_CONTAINER_TYPES:
-        return data[4:8] in MEDIA_CONTAINER_TYPES[suffix]
-    return data.startswith(MEDIA_MAGIC_PREFIXES.get(suffix, ()))
 
 
 def _manifest_digest(

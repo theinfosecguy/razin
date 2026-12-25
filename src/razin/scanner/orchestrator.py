@@ -18,11 +18,6 @@ from razin.constants.mcp import MCP_REMOTE_RULE_IDS
 from razin.constants.package_analysis import PACKAGE_COVERAGE_DIGEST_VERSION, PACKAGE_RULE_IDS
 from razin.constants.profiles import VALID_PROFILES
 from razin.constants.reporting import (
-    CSV_FINDINGS_FILENAME,
-    FINDINGS_FILENAME,
-    PURPOSE_ALIGNMENT_FILENAME,
-    SARIF_FINDINGS_FILENAME,
-    SUMMARY_FILENAME,
     VALID_OUTPUT_FORMATS,
 )
 from razin.dsl import DslEngine
@@ -47,6 +42,7 @@ from razin.scanner.discovery import (
     discover_skill_files_with_issues,
 )
 from razin.scanner.mcp_remote import collect_mcp_remote_candidates
+from razin.scanner.output_paths import generated_output_exclusions
 from razin.scanner.package_analysis import analyze_skill_package, incomplete_skill_candidate
 from razin.scanner.pipeline.cache_utils import (
     get_or_create_cache_namespace,
@@ -99,35 +95,6 @@ def _path_for_warning(path: Path, root: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return path.as_posix()
-
-
-def _generated_output_exclusions(
-    out: Path | None, package_root: Path, skill_names: tuple[str, ...]
-) -> tuple[Path, ...]:
-    if out is None:
-        return ()
-    try:
-        out.relative_to(package_root)
-    except ValueError:
-        pass
-    else:
-        if out != package_root:
-            return (out,)
-    global_paths = (
-        out / CACHE_FILENAME,
-        out / CSV_FINDINGS_FILENAME,
-        out / SARIF_FINDINGS_FILENAME,
-    )
-    skill_paths = tuple(
-        path
-        for skill_name in skill_names
-        for path in (
-            out / skill_name / FINDINGS_FILENAME,
-            out / skill_name / SUMMARY_FILENAME,
-            out / skill_name / PURPOSE_ALIGNMENT_FILENAME,
-        )
-    )
-    return (*global_paths, *skill_paths)
 
 
 def _limit_emitted_package_candidates(
@@ -411,7 +378,7 @@ def scan_workspace(
             excluded_paths=(
                 *excluded_paths,
                 *config_exclusions,
-                *_generated_output_exclusions(
+                *generated_output_exclusions(
                     out,
                     path.parent,
                     tuple(sorted(skill_names_by_file.values())),

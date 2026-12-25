@@ -8,6 +8,12 @@ import sys
 from pathlib import Path
 
 from razin import __version__
+from razin.cli.ai_review import (
+    ai_gate_failed,
+    register_ai_review_arguments,
+    run_ai_review,
+    validate_ai_review_arguments,
+)
 from razin.cli.domain_analysis import build_dominant_domain_hints
 from razin.cli.empty_scan import empty_scan_message
 from razin.cli.handlers import evaluate_fail_thresholds, handle_init, handle_validate_config
@@ -18,6 +24,7 @@ from razin.constants.config import DEFAULT_SKILL_GLOBS
 from razin.constants.reporting import VALID_OUTPUT_FORMATS
 from razin.exceptions import ConfigError, RazinError
 from razin.exceptions.validation import format_errors
+from razin.reporting.ai_review import render_ai_review
 from razin.reporting.quiet_writer import write_quiet_output
 from razin.reporting.stdout import StdoutReporter
 from razin.scanner import scan_workspace
@@ -167,6 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Quiet mode output file path (required when --quiet-mode is enabled)",
     )
+
+    register_ai_review_arguments(scan)
 
     validate = subparsers.add_parser("validate-config", help="Validate configuration without scanning")
     validate.add_argument("-r", "--root", type=Path, required=True, help="Workspace root path")
@@ -321,6 +330,11 @@ def main(argv: list[str] | None = None) -> int:
         print(format_errors(validation_errors), file=sys.stderr)
         return 2
 
+    ai_argument_error = validate_ai_review_arguments(args, quiet_mode=quiet_enabled)
+    if ai_argument_error is not None:
+        print(f"Configuration error: {ai_argument_error}", file=sys.stderr)
+        return 2
+
     try:
         result = scan_workspace(
             root=args.root,
@@ -394,6 +408,18 @@ def main(argv: list[str] | None = None) -> int:
         print(reporter.render())
         for hint in build_dominant_domain_hints(result.findings):
             print(hint, file=sys.stderr)
+
+    if args.ai_review is not None and not result.is_empty:
+        try:
+            ai_result = run_ai_review(args)
+        except ConfigError as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return 2
+        gate_failed = ai_gate_failed(ai_result, args.fail_on_ai) and result.aggregate_min_rule_score <= 100
+        if not args.no_stdout:
+            print(render_ai_review(ai_result, gate=args.fail_on_ai, gate_failed=gate_failed))
+        if gate_failed:
+            return 1
 
     return exit_code
 
