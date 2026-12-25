@@ -7,6 +7,7 @@ import json
 import random
 import threading
 from collections.abc import Mapping
+from concurrent.futures import Future
 from dataclasses import dataclass
 from email.message import Message
 from urllib.error import HTTPError, URLError
@@ -85,30 +86,42 @@ def post_json(
 
 
 def _send(request: Request, timeout: float, stop: StopSignal) -> _Response:
-    """Make one attempt that ends at the deadline or when *stop* aborts it."""
+    """Make one attempt that ends at the deadline or when *stop* aborts it.
+
+    The request runs in its own thread, because some steps, such as the name
+    lookup, cannot be interrupted. The guard keeps an abandoned thread from
+    sending anything later.
+    """
     guard = ConnectionGuard()
-    expired = threading.Event()
+    exchange: Future[_Response] = Future()
+    ended = threading.Event()
 
-    def expire() -> None:
-        expired.set()
-        guard.cut()
-
-    timer = threading.Timer(timeout, expire)
-    timer.daemon = True
-    with stop.abortable(guard.cut):
-        timer.start()
+    def run() -> None:
         try:
-            return _exchange(request, timeout, guard)
-        except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
-            # Cutting a connection surfaces as one of several errors, depending on what was being read.
-            if guard.is_cut:
-                stop.check()
-            if expired.is_set() or isinstance(getattr(exc, "reason", exc), TimeoutError):
-                # The provider may have done, and billed, the work: do not repeat it.
-                raise AiProviderError(f"no answer within {timeout:g} seconds") from None
-            raise
+            exchange.set_result(_exchange(request, timeout, guard))
+        except BaseException as exc:
+            exchange.set_exception(exc)
         finally:
-            timer.cancel()
+            ended.set()
+
+    def abort() -> None:
+        guard.cut()
+        ended.set()
+
+    with stop.abortable(abort):
+        threading.Thread(target=run, daemon=True).start()
+        ended.wait(timeout)
+        is_finished = exchange.done()
+        guard.cut()
+    if is_finished and exchange.exception() is None:
+        return exchange.result()
+    # Cutting a connection surfaces as one of several errors, depending on what was being done.
+    stop.check()
+    error = exchange.exception() if is_finished else None
+    if error is None or isinstance(getattr(error, "reason", error), TimeoutError):
+        # The provider may have done, and billed, the work: do not repeat it.
+        raise AiProviderError(f"no answer within {timeout:g} seconds")
+    raise error
 
 
 def _exchange(request: Request, timeout: float, guard: ConnectionGuard) -> _Response:

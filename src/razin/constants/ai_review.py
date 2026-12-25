@@ -58,9 +58,8 @@ AI_MAX_BUNDLE_CHARS: int = 400_000
 AI_MAX_FILE_CHARS: int = 150_000
 AI_MIN_PARTIAL_FILE_CHARS: int = 500
 AI_MAX_LISTED_OMISSIONS: int = 100
-# Longest credential that must not be split when a file is cut.
-AI_MAX_TOKEN_CHARS: int = 512
-TRAILING_WORD_RE: Pattern[str] = re.compile(r"(?<!\S)\S+\Z")
+# Text read beyond the limit, so that credentials that cross the limit are recognized.
+AI_REDACTION_LOOKAHEAD_CHARS: int = 4_096
 
 # Version-control data and tool caches are not part of the shipped skill.
 AI_UNSHIPPED_DIRECTORIES: frozenset[str] = frozenset(
@@ -103,6 +102,8 @@ INVISIBLE_CHAR_FORMAT: str = "[U+{code:04X}]"
 
 # Credentials that must not leave the machine. The name is kept as a hint for the model.
 _KEY_GAP: str = r"""(?:[\s"'`#>|,;*]|\\[nrt])*+"""
+# ASCII word boundary, or an escaped line break as in JSON.
+_TOKEN_START: str = r"(?:\b|(?<=\\[nrt]))"
 SECRET_REDACTIONS: tuple[tuple[str, Pattern[str]], ...] = (
     (
         "private-key",
@@ -116,13 +117,13 @@ SECRET_REDACTIONS: tuple[tuple[str, Pattern[str]], ...] = (
             rf"(?:{_KEY_GAP}-----END (?:[A-Z]+ ){{0,3}}PRIVATE KEY-----)?+"
         ),
     ),
-    ("anthropic-key", re.compile(r"\bsk-ant-[\w-]{16,}")),
-    ("api-key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
-    ("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,})")),
-    ("gitlab-token", re.compile(r"\bglpat-[\w-]{20,}")),
-    ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
-    ("google-api-key", re.compile(r"\bAIza[\w-]{35}")),
-    ("slack-token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("anthropic-key", re.compile(rf"{_TOKEN_START}sk-ant-[\w-]{{16,}}", re.ASCII)),
+    ("api-key", re.compile(rf"{_TOKEN_START}sk-(?:proj-)?[A-Za-z0-9_-]{{20,}}", re.ASCII)),
+    ("github-token", re.compile(rf"{_TOKEN_START}(?:gh[pousr]_[A-Za-z0-9]{{30,}}|github_pat_\w{{30,}})", re.ASCII)),
+    ("gitlab-token", re.compile(rf"{_TOKEN_START}glpat-[\w-]{{20,}}", re.ASCII)),
+    ("aws-access-key", re.compile(rf"{_TOKEN_START}(?:AKIA|ASIA)[A-Z0-9]{{16}}(?![A-Z0-9])", re.ASCII)),
+    ("google-api-key", re.compile(rf"{_TOKEN_START}AIza[\w-]{{35}}", re.ASCII)),
+    ("slack-token", re.compile(rf"{_TOKEN_START}xox[abposr]-[A-Za-z0-9-]{{10,}}", re.ASCII)),
 )
 SECRET_REDACTION_FORMAT: str = "[REDACTED:{name}]"
 
@@ -145,9 +146,8 @@ AI_CONCERN_CATEGORIES: tuple[str, ...] = (
     "other",
 )
 AI_MAX_CONCERNS: int = 20
-# Concerns beyond this number are discarded before their quotes are looked up.
+# An answer with more concerns is rejected, because not all of them would be checked.
 AI_MAX_CHECKED_CONCERNS: int = 100
-AI_MAX_QUOTE_LENGTH: int = 2_000
 AI_MAX_TEXT_LENGTH: int = 1_000
 AI_MIN_QUOTE_LENGTH: int = 4
 

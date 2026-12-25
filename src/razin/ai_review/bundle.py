@@ -11,8 +11,8 @@ from razin.ai_review.report_artifacts import is_razin_report
 from razin.constants.ai_review import (
     AI_MAX_BUNDLE_CHARS,
     AI_MAX_FILE_CHARS,
-    AI_MAX_TOKEN_CHARS,
     AI_MIN_PARTIAL_FILE_CHARS,
+    AI_REDACTION_LOOKAHEAD_CHARS,
     AI_UNSHIPPED_DIRECTORIES,
     OMITTED_BINARY,
     OMITTED_BUDGET,
@@ -25,7 +25,6 @@ from razin.constants.ai_review import (
     OMITTED_SYMLINK,
     OMITTED_TRUNCATED,
     OMITTED_UNREADABLE,
-    TRAILING_WORD_RE,
 )
 from razin.constants.package_analysis import (
     ANALYZED_SCRIPT_SUFFIXES,
@@ -108,10 +107,11 @@ class _Collector:
             self.omit(relative, OMITTED_BUDGET)
             return
         self._remaining_bytes -= size
-        # UTF-8 needs at most four bytes per character, so more bytes could never be shown.
+        # UTF-8 needs at most four bytes per character, so more bytes could never matter.
+        max_bytes = (allowed + AI_REDACTION_LOOKAHEAD_CHARS) * 4
         with path.open("rb") as handle:
-            data = handle.read(allowed * 4 + 1)
-        is_cut = len(data) > allowed * 4
+            data = handle.read(max_bytes + 1)
+        is_cut = len(data) > max_bytes
         text = _decode_prefix(data) if is_cut else decode_text(data)
         if text is None:
             is_media = matches_media_magic(path.suffix.lower(), data)
@@ -123,13 +123,11 @@ class _Collector:
 
     def _show(self, relative: str, text: str, allowed: int, *, is_cut: bool) -> None:
         """Add the prepared text of one file."""
-        if is_cut or len(text) > allowed:
-            text, is_cut = _cut(text, allowed), True
-        shown_text, text_redacted = prepare_text(text)
+        shown_text, text_redacted = prepare_text(text, allowed)
         shown_path, path_redacted = prepare_text(relative)
-        if len(shown_text) > allowed:
-            shown_text, is_cut = shown_text[:allowed], True
-        if is_cut:
+        if is_cut or len(text) > allowed or len(shown_text) > allowed:
+            # Code points of invisible characters can make the text longer than the original.
+            shown_text = shown_text[:allowed]
             self.omit(relative, OMITTED_TRUNCATED)
         if text_redacted or path_redacted:
             # The model cannot judge what it cannot see, so this must not count as a full review.
@@ -174,10 +172,3 @@ def _decode_prefix(data: bytes) -> str | None:
         return codecs.getincrementaldecoder("utf-8")().decode(data, final=False)
     except UnicodeDecodeError:
         return None
-
-
-def _cut(text: str, length: int) -> str:
-    """Cut *text* without leaving the recognizable start of a credential at its end."""
-    head = text[:length]
-    last_word = TRAILING_WORD_RE.search(head, max(0, length - AI_MAX_TOKEN_CHARS))
-    return head[: last_word.start()] if last_word is not None else head

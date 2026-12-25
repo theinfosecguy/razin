@@ -63,7 +63,8 @@ With `--output-dir`, Razin writes `<skill>/ai_review.json`. Its schema is
 - **The review never changes static findings.** They, their gates and their scores are the same with
   and without it. A `benign` verdict does not remove a finding.
 - **Evidence is checked.** Every concern quotes a line. Razin looks the quote up in the file and
-  discards the concern if it is not there. A `suspicious` or `malicious` verdict without any
+  discards the concern if it is not there. An answer with more than 100 concerns, or with a concern
+  in an unknown format, is rejected. A `suspicious` or `malicious` verdict without any
   confirmed quote is rejected.
 
 ## Use it as a gate
@@ -83,7 +84,7 @@ counting `suspicious` and `malicious` as flagged:
 | Model | Malicious flagged | Harmless flagged |
 | --- | --- | --- |
 | `claude-opus-5-6` | 57 | 2 |
-| `deepseek-flash` | 55 and 59 (two runs) | 9 and 11 |
+| `deepseek-flash` | 54 to 59 (three runs) | 9 to 11 |
 | `deepseek-v4-pro` | 26 | 9 |
 
 This is a small sample, so treat it as a rough guide and test another model before you use it as a

@@ -57,11 +57,6 @@ def test_verified_concern_gets_its_line(quote: str, file: str, line: int) -> Non
         pytest.param(concern("curl", file="missing.md"), id="unknown-file"),
         pytest.param(concern("a"), id="too-short"),
         pytest.param(concern("   "), id="blank"),
-        pytest.param(concern("curl https", severity="critical"), id="unknown-severity"),
-        pytest.param(concern("curl https", category="nonsense"), id="unknown-category"),
-        pytest.param({**concern("curl https"), "severity": ["high"]}, id="wrong-type"),
-        pytest.param({"file": "SKILL.md"}, id="missing-fields"),
-        pytest.param("text", id="not-an-object"),
     ],
 )
 def test_unverifiable_concern_is_discarded(bad: object) -> None:
@@ -71,6 +66,23 @@ def test_unverifiable_concern_is_discarded(bad: object) -> None:
     assert (assessment.concerns, assessment.discarded_concerns) == ((), 1)
     with pytest.raises(AiResponseError, match="no concern that matches"):
         parse_assessment(_answer("malicious", bad), BUNDLE)
+
+
+@pytest.mark.parametrize("verdict", ["benign", "malicious"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(concern("curl https", severity="critical"), id="unknown-severity"),
+        pytest.param(concern("curl https", category="nonsense"), id="unknown-category"),
+        pytest.param({**concern("curl https"), "severity": ["high"]}, id="wrong-type"),
+        pytest.param({"file": "SKILL.md"}, id="missing-fields"),
+        pytest.param("text", id="not-an-object"),
+    ],
+)
+def test_concern_in_an_unknown_format_is_rejected(verdict: str, bad: object) -> None:
+    """A concern that cannot be checked is not silently ignored."""
+    with pytest.raises(AiResponseError, match="answer has a concern"):
+        parse_assessment(_answer(verdict, concern("curl https"), bad), BUNDLE)
 
 
 @pytest.mark.parametrize(

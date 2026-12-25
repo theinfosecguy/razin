@@ -13,15 +13,14 @@ def is_razin_report(text: str) -> bool:
 
     Reports can hold absolute paths and text that is no longer in the skill.
     """
-    start = text.lstrip()[:1]
-    if start not in {"{", "["}:
+    if any(_is_quiet_record(line) for line in text.splitlines()):
+        return True
+    if text.lstrip()[:1] not in {"{", "["}:
         return text.partition("\n")[0].strip() == ",".join(CSV_COLUMNS)
     try:
         payload = json.loads(text)
-    except RecursionError:
+    except (ValueError, RecursionError):
         return False
-    except ValueError:
-        return _is_quiet_stream(text)
     if isinstance(payload, list):
         return any(_has_report_keys(item) for item in payload)
     return _has_report_keys(payload) or _is_sarif_report(payload)
@@ -32,10 +31,12 @@ def _has_report_keys(value: object) -> bool:
     return isinstance(value, dict) and any(keys <= value.keys() for keys in REPORT_OBJECT_KEYS)
 
 
-def _is_quiet_stream(text: str) -> bool:
-    """Return True when the first line is a quiet-mode record."""
+def _is_quiet_record(line: str) -> bool:
+    """Return True for one record of quiet mode, which can also be appended to other files."""
+    if not line.lstrip().startswith("{") or not all(f'"{key}"' in line for key in QUIET_RECORD_KEYS):
+        return False
     try:
-        record = json.loads(text.lstrip().partition("\n")[0])
+        record = json.loads(line)
     except (ValueError, RecursionError):
         return False
     return isinstance(record, dict) and record.keys() == QUIET_RECORD_KEYS

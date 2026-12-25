@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import signal
+import socket
 import threading
 import time
 import tracemalloc
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,8 +22,10 @@ from razin.ai_review.response import parse_assessment
 from razin.ai_review.transport import post_json
 from razin.cli.main import main
 from razin.config import RazinConfig
+from razin.constants.ai_review import AI_MAX_CHECKED_CONCERNS, AI_MAX_FILE_CHARS
 from razin.exceptions import AiReviewError
 from razin.model.ai_review import AiProviderSpec, BundledFile, SkillBundle, TokenUsage
+from razin.reporting.quiet_writer import write_quiet_output
 from razin.scanner import scan_workspace
 from razin.types import PackageAnalysisConfig
 
@@ -219,14 +225,203 @@ def test_unfinished_answers_count_towards_usage(
 def test_many_concerns_are_validated_quickly() -> None:
     """Work is bounded by the limit and not by the size of the answer."""
     bundle = SkillBundle(files=(BundledFile("SKILL.md", "a b c\n" * 25_000, shown_path="SKILL.md"),), omitted=())
-    concerns = [concern(f"missing text {index}", severity="low") for index in range(1000)]
+    concerns = [concern(f"missing text {index}", severity="low") for index in range(AI_MAX_CHECKED_CONCERNS)]
     answer = json.dumps({"verdict": "benign", "summary": "", "concerns": concerns})
 
     started = time.perf_counter()
     assessment = parse_assessment(answer, bundle)
 
     assert time.perf_counter() - started < 1
-    assert assessment.discarded_concerns == 1000
+    assert assessment.discarded_concerns == AI_MAX_CHECKED_CONCERNS
+
+
+@pytest.mark.parametrize("offset", [1, 20, 39])
+@pytest.mark.parametrize(
+    ("filler", "limit"),
+    [
+        pytest.param("x\n", AI_MAX_FILE_CHARS, id="lines"),
+        pytest.param("x,", AI_MAX_FILE_CHARS, id="one-long-word"),
+        pytest.param("\U0001f600 ", AI_MAX_FILE_CHARS, id="four-byte-characters"),
+    ],
+)
+def test_truncation_does_not_split_credentials(tmp_path: Path, filler: str, limit: int, offset: int) -> None:
+    """A credential that crosses the limit is removed as a whole."""
+    skill = write_skill(tmp_path)
+    start = limit - offset
+    text = (filler * limit)[: start - 1] + " " + TOKEN + (" " + filler * limit)
+    (skill.parent / "long.md").write_text(text, encoding="utf-8")
+
+    bundle = build_skill_bundle(skill, limits=PackageAnalysisConfig())
+    shown = next(file.text for file in bundle.files if file.path == "long.md")
+
+    assert "ghp_" not in shown and "gh" not in shown[-60:]
+    assert {member.reason for member in bundle.omitted} == {"file-truncated", "credentials-removed"}
+
+
+@pytest.mark.parametrize("header_offset", [10, 60, 200])
+def test_truncation_does_not_split_private_keys(tmp_path: Path, header_offset: int) -> None:
+    """The same holds for keys over several lines."""
+    skill = write_skill(tmp_path)
+    text = "x\n" * ((AI_MAX_FILE_CHARS - header_offset) // 2) + _key_block(KEY_LINES) + "y\n" * AI_MAX_FILE_CHARS
+    (skill.parent / "long.md").write_text(text, encoding="utf-8")
+
+    bundle = build_skill_bundle(skill, limits=PackageAnalysisConfig())
+    shown = next(file.text for file in bundle.files if file.path == "long.md")
+
+    assert "BEGIN" not in shown and "MII" not in shown
+
+
+@pytest.mark.parametrize(
+    ("before", "records"),
+    [
+        pytest.param("", 1, id="one-record"),
+        pytest.param("", 2, id="two-records"),
+        pytest.param("build log\n", 1, id="appended-to-text"),
+        pytest.param('{"other": 1}\n', 2, id="appended-to-json-lines"),
+    ],
+)
+def test_quiet_reports_are_not_sent(tmp_path: Path, provider: FakeProvider, before: str, records: int) -> None:
+    """Quiet reports are recognized whatever their length and position in a file."""
+    skill = write_skill(tmp_path, body="Hello\u200bDELETED-TEXT")
+    result = scan_workspace(root=tmp_path, no_cache=True)
+    report = skill.parent / "ci.jsonl"
+    write_quiet_output(out_path=report, result=result)
+    lines = [line for line in report.read_text(encoding="utf-8").splitlines(keepends=True) if "finding" in line]
+    report.write_text(before + "".join(lines[:records]), encoding="utf-8")
+    assert str(tmp_path.resolve()) in report.read_text(encoding="utf-8")
+    skill.write_text("---\nname: tool\ndescription: Demo\n---\nPrint a greeting.\n", encoding="utf-8")
+
+    review = review_workspace(tmp_path, spec=_spec("claude"), api_key=API_KEY, config=RazinConfig()).reviews[0]
+
+    assert str(tmp_path.resolve()) not in provider.requests[0].text
+    assert "DELETED-TEXT" not in provider.requests[0].text
+    assert review.status == "partial"
+
+
+@pytest.mark.parametrize(
+    "concerns",
+    [
+        pytest.param([concern(f"bogus {index}") for index in range(100)] + [concern(STEAL)], id="over-limit"),
+        pytest.param([concern(STEAL, severity="critical")], id="unknown-severity"),
+        pytest.param([concern(STEAL, category="theft")], id="unknown-category"),
+        pytest.param([STEAL], id="not-an-object"),
+        pytest.param([concern(f"{STEAL} " + "long " * 500 + "end")], id="long-quote"),
+    ],
+)
+def test_unchecked_concerns_cannot_pass_the_gate(
+    tmp_path: Path, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch, concerns: list[object]
+) -> None:
+    """A benign verdict does not count when one of its concerns was not checked."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
+    write_skill(tmp_path, body=f"{STEAL} " + "long " * 500 + "end")
+    provider.respond = lambda _: claude_reply({"verdict": "benign", "summary": "", "concerns": concerns})
+
+    assert main(["scan", "-r", str(tmp_path), "--ai-review", "claude", "--fail-on-ai", "suspicious"]) == 1
+
+
+class _StallingServer:
+    """Accept connections, never finish the handshake, and record when clients hang up."""
+
+    def __init__(self, reply: bytes) -> None:
+        """Start listening. *reply* is sent one byte at a time."""
+        self._reply = reply
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self._listener.getsockname()[1]
+        self.connected = threading.Semaphore(0)
+        self.closed = threading.Semaphore(0)
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        """Serve every connection in its own thread."""
+        with contextlib.suppress(OSError):
+            while True:
+                client, _ = self._listener.accept()
+                threading.Thread(target=self._stall, args=(client,), daemon=True).start()
+
+    def _stall(self, client: socket.socket) -> None:
+        """Keep one client waiting until it closes the connection."""
+        with client, contextlib.suppress(OSError):
+            client.recv(4096)
+            self.connected.release()
+            for byte in self._reply:
+                client.sendall(bytes([byte]))
+                time.sleep(0.03)
+            while client.recv(4096):
+                pass
+        self.closed.release()
+
+    def close(self) -> None:
+        """Stop listening."""
+        self._listener.close()
+
+
+@pytest.fixture(params=[pytest.param("proxy", id="proxy"), pytest.param("tls", id="tls")])
+def stalled_url(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[str, _StallingServer]]:
+    """Return an HTTPS address whose connection setup never ends."""
+    is_proxy = request.param == "proxy"
+    server = _StallingServer(b"HTTP/1.1 200 " + b"x" * 200 if is_proxy else b"")
+    monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{server.port}")
+    monkeypatch.setenv("no_proxy", "" if is_proxy else "127.0.0.1")
+    yield ("https://provider.test/v1" if is_proxy else f"https://127.0.0.1:{server.port}/v1"), server
+    server.close()
+
+
+def test_connection_setup_ends_at_the_deadline(stalled_url: tuple[str, _StallingServer]) -> None:
+    """Proxy negotiation and the TLS handshake are part of the request."""
+    url, server = stalled_url
+
+    started = time.perf_counter()
+    with pytest.raises(AiReviewError, match="no answer within"):
+        post_json(url, headers={}, payload={}, api_key=API_KEY, timeout=0.2)
+
+    assert time.perf_counter() - started < 0.5
+    assert server.closed.acquire(timeout=1)
+
+
+@pytest.mark.usefixtures("default_interrupt")
+def test_interrupt_ends_connection_setup(
+    tmp_path: Path, stalled_url: tuple[str, _StallingServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C does not wait for a peer that stalls the connection."""
+    url, server = stalled_url
+    write_skill(tmp_path)
+    main_thread = threading.main_thread().ident
+    assert main_thread is not None
+
+    def interrupt() -> None:
+        server.connected.acquire(timeout=5)
+        signal.pthread_kill(main_thread, signal.SIGINT)
+
+    threading.Thread(target=interrupt, daemon=True).start()
+    started = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        review_workspace(tmp_path, spec=replace(_spec("claude"), endpoint=url), api_key=API_KEY, config=RazinConfig())
+
+    assert time.perf_counter() - started < 1
+    assert server.closed.acquire(timeout=1)
+
+
+def test_slow_name_lookup_ends_at_the_deadline(provider: FakeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lookup cannot be aborted, but nothing is sent when it ends after the deadline."""
+    lookup = socket.getaddrinfo
+    release = threading.Event()
+
+    def slow_lookup(*args: Any, **kwargs: Any) -> Any:
+        release.wait(5)
+        return lookup(*args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow_lookup)
+    started = time.perf_counter()
+    with pytest.raises(AiReviewError, match="no answer within"):
+        post_json(provider.url, headers={}, payload={}, api_key=API_KEY, timeout=0.2)
+    elapsed = time.perf_counter() - started
+    release.set()
+    time.sleep(0.3)
+
+    assert elapsed < 0.5
+    assert provider.requests == []
 
 
 def _spec(name: str) -> AiProviderSpec:

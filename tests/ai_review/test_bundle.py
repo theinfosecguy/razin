@@ -125,6 +125,14 @@ def test_file_limit_is_a_gap(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param("key = ", "", id="assignment"),
+        pytest.param("密钥", "です", id="text-without-spaces"),
+        pytest.param('"line\\n', '\\nline"', id="escaped-line-breaks"),
+    ],
+)
+@pytest.mark.parametrize(
     ("secret", "name"),
     [
         pytest.param("sk-ant-api03-" + "a" * 30, "anthropic-key", id="anthropic"),
@@ -134,9 +142,11 @@ def test_file_limit_is_a_gap(tmp_path: Path) -> None:
         pytest.param("xoxb-" + "1" * 12, "slack-token", id="slack"),
     ],
 )
-def test_credentials_are_redacted(secret: str, name: str) -> None:
+def test_credentials_are_redacted(secret: str, name: str, before: str, after: str) -> None:
     """Credentials in a skill do not leave the machine."""
-    assert prepare_text(f"key = {secret}") == (f"key = [REDACTED:{name}]", True)
+    text, is_redacted = prepare_text(f"{before}{secret}{after}")
+
+    assert (text, is_redacted) == (f"{before}[REDACTED:{name}]{after}", True)
 
 
 @pytest.mark.parametrize(

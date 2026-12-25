@@ -14,7 +14,6 @@ from razin.constants.ai_review import (
     AI_CONCERN_SEVERITIES,
     AI_MAX_CHECKED_CONCERNS,
     AI_MAX_CONCERNS,
-    AI_MAX_QUOTE_LENGTH,
     AI_MAX_TEXT_LENGTH,
     AI_MIN_QUOTE_LENGTH,
     AI_VERDICT_RANK,
@@ -28,7 +27,8 @@ from razin.types.ai_review import AiVerdict
 def parse_assessment(text: str, bundle: SkillBundle) -> AiAssessment:
     """Return the validated review in *text*.
 
-    Concerns without a matching quote are discarded. The verdict is raised to
+    Concerns without a matching quote are discarded. Answers whose concerns
+    cannot all be checked are rejected. The verdict is raised to
     ``suspicious`` when a verified concern contradicts a benign verdict, and
     an accusation without any verified concern is rejected.
     """
@@ -39,11 +39,13 @@ def parse_assessment(text: str, bundle: SkillBundle) -> AiAssessment:
         raise AiResponseError("answer has no valid verdict")
     if not isinstance(raw_concerns, list):
         raise AiResponseError("answer has no list of concerns")
+    if len(raw_concerns) > AI_MAX_CHECKED_CONCERNS:
+        raise AiResponseError(f"answer has more than {AI_MAX_CHECKED_CONCERNS} concerns")
 
     sources = {file.shown_path: _Source(file) for file in bundle.files}
-    # Severe concerns go first, so that neither limit drops them in favor of minor ones.
-    checked = sorted(raw_concerns, key=_severity_rank, reverse=True)[:AI_MAX_CHECKED_CONCERNS]
-    verified = [concern for raw in checked if (concern := _verify_concern(raw, sources)) is not None]
+    verified = [concern for raw in raw_concerns if (concern := _verify_concern(raw, sources)) is not None]
+    # Severe concerns go first, so that the limit does not drop them in favor of minor ones.
+    verified.sort(key=lambda concern: AI_CONCERN_SEVERITIES.index(concern.severity), reverse=True)
     if verdict != "benign" and not verified:
         raise AiResponseError(f"{verdict} verdict has no concern that matches the reviewed files")
     if verdict == "benign" and any(_contradicts_benign(concern) for concern in verified):
@@ -95,8 +97,8 @@ class _Source:
 
     def find_line(self, quote: str) -> int | None:
         """Return the 1-based line where *quote* starts, ignoring differences in whitespace."""
-        words = " ".join(quote[:AI_MAX_QUOTE_LENGTH].split())
-        if len(quote) > AI_MAX_QUOTE_LENGTH or len(words) < AI_MIN_QUOTE_LENGTH:
+        words = " ".join(quote.split())
+        if len(words) < AI_MIN_QUOTE_LENGTH:
             return None
         text, offsets, numbers = self._index
         position = text.find(words)
@@ -118,21 +120,19 @@ class _Source:
         return " ".join(parts), offsets, numbers
 
 
-def _severity_rank(raw: object) -> int:
-    """Return the rank of a raw concern, or -1 when it has no valid severity."""
-    severity = raw.get("severity") if isinstance(raw, dict) else None
-    return AI_CONCERN_SEVERITIES.index(cast(Severity, severity)) if severity in AI_CONCERN_SEVERITIES else -1
-
-
 def _verify_concern(raw: object, sources: dict[str, _Source]) -> AiConcern | None:
-    """Return the concern when it is well formed and its quote exists."""
+    """Return the concern when its quote exists.
+
+    A concern in an unknown format cannot be checked, so it makes the whole
+    answer unusable instead of being ignored.
+    """
     if not isinstance(raw, dict):
-        return None
+        raise AiResponseError("answer has a concern that is not an object")
     category, severity, path, quote = (raw.get(key) for key in ("category", "severity", "file", "quote"))
     if category not in AI_CONCERN_CATEGORIES or severity not in AI_CONCERN_SEVERITIES:
-        return None
+        raise AiResponseError("answer has a concern with an unknown category or severity")
     if not isinstance(path, str) or not isinstance(quote, str):
-        return None
+        raise AiResponseError("answer has a concern without a file or quote")
     source = sources.get(path) or sources.get(PurePosixPath(path).as_posix())
     line = source.find_line(quote) if source is not None else None
     if source is None or line is None:
