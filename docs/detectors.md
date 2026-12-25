@@ -101,7 +101,7 @@ Whole-package analysis adds these public rule IDs:
 | `KNOWN_BAD_DOMAIN` | review | A configured domain indicator matched and requires context review. |
 | `KNOWN_BAD_FILE_HASH` | known malicious IOC | A configured known-bad file hash matched. |
 | `KNOWN_BAD_INDICATOR` | review | A configured literal indicator matched and requires context review. |
-| `PACKAGE_SENSITIVE_NETWORK_FLOW` | review | A generic sensitive-source to network-sink flow lacks enough evidence to prove unauthorized exfiltration. |
+| `PACKAGE_SENSITIVE_NETWORK_FLOW` | review | A generic sensitive-source to network-sink flow, also [between Python files](package-analysis.md#credentials-in-several-python-files), lacks enough evidence to prove unauthorized exfiltration. |
 
 ## Detector behavior details
 
