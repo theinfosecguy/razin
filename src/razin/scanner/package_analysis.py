@@ -600,14 +600,16 @@ def _analyze_python_flows(
                 trees[text_file.relative_path] = parse_python(text_file.text)
     report = find_python_flows(trees)
     files = {text_file.relative_path: text_file for text_file in text_files}
-    for flow in report.flows:
+    source_lines = {path: files[path].text.splitlines() for path in trees}
+    # One line is one finding. The first flow has the shortest path.
+    flows = {(flow.path, flow.line, flow.destination): flow for flow in reversed(report.flows)}
+    for flow in reversed(flows.values()):
         lines = [referenced[step.path] for step in flow.steps if step.path in referenced]
         declaration = f" SKILL.md references this code on line {min(lines)}." if lines else ""
-        text_file = files[flow.path]
         evidence = Evidence(
-            path=str(text_file.path),
+            path=str(files[flow.path].path),
             line=flow.line,
-            snippet=_line(text_file.text.splitlines(), flow.line)[:240],
+            snippet=_line(source_lines[flow.path], flow.line)[:240],
         )
         _append_network_flow(
             candidates,

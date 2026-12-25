@@ -41,10 +41,12 @@ service as the destination also gives `PACKAGE_DATA_EXFILTRATION`.
   `Session` or `Client` object, URLs and query parameters are not covered.
 - **Imports**: absolute, relative, star and re-exported imports of files in the package. An absolute
   import is looked up in the directory of the importing file and then in each directory above it.
+- **Names**: the scope rules of Python apply. The last import, definition or assignment of a name
+  counts, and after branches such as `try` and `except ImportError` every possibility counts.
 
 The analysis does not follow values through classes and object attributes of other files, callbacks,
-decorators, `importlib`, changes to `sys.path`, files on disk or other processes. No finding is
-therefore not proof that a package is safe. Extreme code that exceeds the work limit gives
+decorators, parameters that a nested function takes from the function around it, `importlib`, changes to `sys.path`, files on disk or other processes. No finding is
+therefore not proof that a package is safe. Extreme code that exceeds a limit of the analysis gives
 `INCOMPLETE_SCAN` with a `python-flow-limit` coverage reason.
 
 ## Bounds

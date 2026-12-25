@@ -5,8 +5,6 @@ from __future__ import annotations
 # Exceeding one of these limits is reported as a coverage gap.
 MAX_FLOW_ROUNDS: int = 32
 MAX_FLOW_WORK: int = 10_000_000
-MAX_REEXPORT_DEPTH: int = 8
-MAX_ORIGINS_PER_VALUE: int = 8
 
 FILE_READ_METHODS: frozenset[str] = frozenset({"open", "read_bytes", "read_text"})
 WRITE_MODE_CHARACTERS: frozenset[str] = frozenset("wax")
@@ -17,6 +15,9 @@ NEUTRAL_CALLS: frozenset[str] = frozenset({"bool", "isinstance", "len", "type"})
 REQUEST_LIBRARIES: tuple[str, ...] = ("httpx.", "requests.")
 # Methods that store their arguments in the object.
 MUTATING_METHODS: frozenset[str] = frozenset({"add", "append", "extend", "insert", "setdefault", "update"})
+
+# Marks a class of the package, which must not be taken for a library with the same name.
+LOCAL_CLASS_FORMAT: str = "<class>.{name}"
 
 READS_ACTION: str = "reads sensitive data"
 RETURNED_ACTION: str = "gets it from {name}()"

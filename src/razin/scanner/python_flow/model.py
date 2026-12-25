@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 
-from razin.constants.python_flow import MAX_ORIGINS_PER_VALUE
+FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class FlowStep:
     """One place that sensitive data passes on its way."""
 
@@ -37,6 +38,27 @@ Origins = tuple[Origin, ...]
 
 
 @dataclass(frozen=True)
+class Value:
+    """Everything that a name can stand for at one point of the code.
+
+    There is more than one possibility after branches such as ``try`` and
+    ``except ImportError``. A value without any content is harmless.
+    """
+
+    origins: Origins = ()
+    # The value is the location of a credential file, not its content.
+    is_sensitive_path: bool = False
+    functions: tuple[FunctionNode, ...] = ()
+    # Locations of package modules, such as ``scripts/net``.
+    modules: tuple[str, ...] = ()
+    # Dotted names of things outside the package, such as ``requests.post``.
+    library_names: tuple[str, ...] = ()
+
+
+Names = dict[str, Value]
+
+
+@dataclass(frozen=True)
 class ParameterSink:
     """Network request that sends a parameter of a function, directly or through other helpers."""
 
@@ -49,13 +71,8 @@ class ParameterSink:
 class HelperSummary:
     """What a caller has to know about a function."""
 
-    returns: tuple[Origin, ...] = ()
+    returns: Origins = ()
     sinks: tuple[ParameterSink, ...] = ()
-
-    def extend(self, other: HelperSummary) -> HelperSummary:
-        """Add new knowledge. Known paths stay, so functions that call each other settle."""
-        sinks = {(sink.parameter, sink.steps[-1]): sink for sink in (*other.sinks, *self.sinks)}
-        return HelperSummary(union(self.returns, other.returns), tuple(sinks.values()))
 
 
 @dataclass(frozen=True)
@@ -83,13 +100,3 @@ class FlowReport:
 def describe_steps(steps: tuple[FlowStep, ...]) -> str:
     """Return the path as text, such as ``a.py:4 reads sensitive data -> b.py:2 sends it``."""
     return " -> ".join(f"{step.path}:{step.line} {step.action}" for step in steps)
-
-
-def union(*groups: Origins) -> Origins:
-    """Join origins, keeping the first path to each and a bounded number."""
-    joined: dict[object, Origin] = {}
-    for group in groups:
-        for origin in group:
-            if len(joined) < MAX_ORIGINS_PER_VALUE:
-                joined.setdefault(origin.key, origin)
-    return tuple(joined.values())
