@@ -150,8 +150,12 @@ def _location(path: Path, region: dict[str, object]) -> dict[str, Any]:
 
 
 def _plain_message(text: str) -> str:
-    """Return text without links. The model can repeat text from a hostile skill."""
-    return text.replace("](", "] (")
+    """Return text that SARIF viewers show as it is.
+
+    The model can repeat text from a hostile skill, so links are broken up.
+    SARIF reads ``{0}`` as a placeholder, so literal braces are doubled.
+    """
+    return text.replace("](", "] (").replace("{", "{{").replace("}", "}}")
 
 
 def _fingerprint(*parts: str) -> str:

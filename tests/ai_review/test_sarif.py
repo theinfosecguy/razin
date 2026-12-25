@@ -10,6 +10,8 @@ import pytest
 
 from razin.ai_review.report_artifacts import is_razin_report
 from razin.cli.main import main
+from razin.model.ai_review import AiReviewResult, AiSkillReview
+from razin.reporting.ai_sarif import build_ai_review_run
 
 from .conftest import API_KEY, BENIGN, FakeProvider, claude_reply, concern, deepseek_reply, error_reply, write_skill
 
@@ -124,6 +126,26 @@ def test_clean_review_is_an_empty_run(tmp_path: Path, provider: FakeProvider) ->
     assert run["properties"]["reviews"][0]["verdict"] == "benign"
 
 
+@pytest.mark.parametrize("options", [pytest.param([], id="fails"), pytest.param(["--allow-empty"], id="allow-empty")])
+def test_removing_the_last_skill_leaves_an_empty_run(
+    tmp_path: Path, provider: FakeProvider, options: list[str]
+) -> None:
+    """The alerts of a removed skill close, and no provider is contacted."""
+    root = tmp_path / "ws"
+    skill = write_skill(root, body=STEAL)
+    provider.respond = lambda _: claude_reply(_answer("malicious", concern(STEAL)))
+    assert _scan(root, "--ai-review", "claude")["runs"][1]["results"]
+    skill.unlink()
+    provider.requests.clear()
+
+    runs = _scan(root, "--ai-review", "claude", "--ai-model", "claude-test", *options)["runs"]
+
+    assert [run["tool"]["driver"]["name"] for run in runs] == ["RAZIN", "RAZIN AI review"]
+    assert runs[1]["results"] == runs[1]["properties"]["reviews"] == []
+    assert runs[1]["properties"]["model"] == "claude-test"
+    assert provider.requests == []
+
+
 def test_same_problem_keeps_its_identity(tmp_path: Path, provider: FakeProvider) -> None:
     """New wording, another provider and moved lines do not open a new alert."""
     root = tmp_path / "ws"
@@ -148,6 +170,27 @@ def test_text_from_the_model_cannot_add_links(tmp_path: Path, provider: FakeProv
     message = _scan(tmp_path / "ws", "--ai-review", "claude")["runs"][1]["results"][0]["message"]["text"]
 
     assert "](" not in message
+
+
+def test_braces_from_the_model_are_escaped(tmp_path: Path, provider: FakeProvider) -> None:
+    """A literal ``{0}`` in an explanation is not a placeholder without arguments."""
+    write_skill(tmp_path / "ws", body=STEAL)
+    provider.respond = lambda _: claude_reply(
+        _answer("malicious", {**concern(STEAL), "explanation": "Sends {0} and ${HOME}."})
+    )
+
+    message = _scan(tmp_path / "ws", "--ai-review", "claude")["runs"][1]["results"][0]["message"]["text"]
+
+    assert message.startswith("Sends {{0}} and ${{HOME}}. ")
+
+
+def test_braces_in_a_failure_reason_are_escaped(tmp_path: Path) -> None:
+    """The reason of a failed review can contain text from the provider."""
+    review = AiSkillReview("tool", "tool/SKILL.md", "failed", "claude", "model", reason="bad field {0}")
+
+    run = build_ai_review_run(tmp_path, AiReviewResult("claude", "model", (review,)))
+
+    assert run["results"][0]["message"]["text"].endswith("Reason: bad field {{0}}.")
 
 
 def test_no_sarif_without_the_format(tmp_path: Path, provider: FakeProvider) -> None:

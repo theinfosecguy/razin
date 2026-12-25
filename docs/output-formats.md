@@ -99,6 +99,8 @@ scanning shows them as two tools, and one upload step covers both.
   a `note`.
 - A skill whose review is partial, failed or skipped has an `ai-review/incomplete` note. Without it, a
   provider outage would look like a clean result.
+- When no skill is found, the AI run is empty and no provider is contacted. As with the `RAZIN` run, this
+  closes the alerts of removed skills, also when the [empty scan](ci-and-exit-codes.md#empty-scans) fails.
 - `--min-severity` and `--security-only` do not filter AI results.
 
 Alerts of the AI tool stay open in code scanning until a later upload contains an AI run again. After a

@@ -90,9 +90,18 @@ def run_ai_review(args: argparse.Namespace, *, output_formats: Collection[str]) 
     )
     if output is not None:
         write_ai_review_reports(output, result)
-        if "sarif" in output_formats:
-            append_ai_review_run(output, root, result)
+    _export_sarif(args, result, output_formats)
     return result
+
+
+def export_empty_ai_review(args: argparse.Namespace, *, output_formats: Collection[str]) -> None:
+    """Add an AI run without results for a workspace without skills, and contact no provider.
+
+    Code scanning keeps the alerts of removed skills open until it gets this run.
+    """
+    spec = PROVIDERS[args.ai_review]
+    result = AiReviewResult(provider=spec.name, model=args.ai_model or spec.default_model, reviews=())
+    _export_sarif(args, result, output_formats)
 
 
 def ai_gate_failed(result: AiReviewResult, gate: AiGateLevel | None) -> bool:
@@ -105,6 +114,12 @@ def ai_gate_failed(result: AiReviewResult, gate: AiGateLevel | None) -> bool:
         or AI_VERDICT_RANK[review.assessment.verdict] >= AI_VERDICT_RANK[gate]
         for review in result.reviews
     )
+
+
+def _export_sarif(args: argparse.Namespace, result: AiReviewResult, output_formats: Collection[str]) -> None:
+    """Add the AI run to the SARIF file when the scan wrote one."""
+    if args.output_dir is not None and "sarif" in output_formats:
+        append_ai_review_run(args.output_dir.resolve(), args.root.resolve(), result)
 
 
 def _api_key(args: argparse.Namespace) -> str:
