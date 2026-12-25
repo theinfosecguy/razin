@@ -26,6 +26,13 @@ def generated_output_exclusions(out: Path | None, package_root: Path, skill_name
     else:
         if out != package_root:
             return (out,)
+    return generated_report_paths(out, skill_names)
+
+
+def generated_report_paths(out: Path | None, skill_names: tuple[str, ...]) -> tuple[Path, ...]:
+    """Return the exact files that a scan writes below *out*."""
+    if out is None:
+        return ()
     global_paths = (
         out / CACHE_FILENAME,
         out / CSV_FINDINGS_FILENAME,

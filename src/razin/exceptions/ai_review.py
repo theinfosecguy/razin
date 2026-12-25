@@ -17,6 +17,10 @@ class AiRefusalError(AiReviewError):
     """Raised when a model declines to review a skill."""
 
 
+class AiReviewStoppedError(AiReviewError):
+    """Raised instead of sending a request after the run was stopped."""
+
+
 class AiProviderError(AiReviewError):
     """Raised when a provider request fails.
 

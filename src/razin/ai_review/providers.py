@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from razin.ai_review.cancellation import StopSignal
 from razin.ai_review.response import clean_text
 from razin.ai_review.transport import post_json
 from razin.constants.ai_review import (
@@ -46,14 +47,14 @@ PROVIDERS: dict[AiProviderName, AiProviderSpec] = {
 }
 
 
-def request_review(spec: AiProviderSpec, *, model: str, api_key: str, prompt: str) -> ProviderReply:
-    """Send one review request and return the text of the answer."""
+def request_review(spec: AiProviderSpec, *, model: str, api_key: str, prompt: str, stop: StopSignal) -> ProviderReply:
+    """Send one review request and return the answer, or the billed error, of the provider."""
     if spec.name == AI_PROVIDER_CLAUDE:
-        return _request_claude(spec, model=model, api_key=api_key, prompt=prompt)
-    return _request_deepseek(spec, model=model, api_key=api_key, prompt=prompt)
+        return _request_claude(spec, model=model, api_key=api_key, prompt=prompt, stop=stop)
+    return _request_deepseek(spec, model=model, api_key=api_key, prompt=prompt, stop=stop)
 
 
-def _request_claude(spec: AiProviderSpec, *, model: str, api_key: str, prompt: str) -> ProviderReply:
+def _request_claude(spec: AiProviderSpec, *, model: str, api_key: str, prompt: str, stop: StopSignal) -> ProviderReply:
     """Call the Claude Messages API with a JSON schema for the answer."""
     response = post_json(
         spec.endpoint,
@@ -66,19 +67,24 @@ def _request_claude(spec: AiProviderSpec, *, model: str, api_key: str, prompt: s
             "output_config": {"format": {"type": "json_schema", "schema": AI_RESPONSE_SCHEMA}},
         },
         api_key=api_key,
+        stop=stop,
     )
+    usage = _usage(response, "input_tokens", "output_tokens")
     stop_reason = response.get("stop_reason")
     if stop_reason == "refusal":
-        details = _object(response.get("stop_details"))
-        raise AiRefusalError(f"{model} declined to review ({clean_text(details.get('category')) or 'no category'})")
-    _require_finished(stop_reason, "end_turn")
+        category = clean_text(_object(response.get("stop_details")).get("category")) or "no category"
+        return ProviderReply("", usage, AiRefusalError(f"{model} declined to review ({category})"))
+    if stop_reason != "end_turn":
+        return ProviderReply("", usage, _unfinished(stop_reason))
     content = response.get("content")
     blocks = [_object(block) for block in content] if isinstance(content, list) else []
     text = "".join(str(block.get("text", "")) for block in blocks if block.get("type") == "text")
-    return ProviderReply(text, _usage(response, "input_tokens", "output_tokens"))
+    return ProviderReply(text, usage)
 
 
-def _request_deepseek(spec: AiProviderSpec, *, model: str, api_key: str, prompt: str) -> ProviderReply:
+def _request_deepseek(
+    spec: AiProviderSpec, *, model: str, api_key: str, prompt: str, stop: StopSignal
+) -> ProviderReply:
     """Call the DeepSeek chat completions API in JSON mode."""
     instructions = AI_JSON_INSTRUCTIONS.format(schema=json.dumps(AI_RESPONSE_SCHEMA))
     response = post_json(
@@ -94,20 +100,23 @@ def _request_deepseek(spec: AiProviderSpec, *, model: str, api_key: str, prompt:
             "response_format": {"type": "json_object"},
         },
         api_key=api_key,
+        stop=stop,
     )
     choices = response.get("choices")
     choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
-    if choice.get("finish_reason") == "content_filter":
-        raise AiRefusalError(f"{model} declined to review (content filter)")
-    _require_finished(choice.get("finish_reason"), "stop")
+    usage = _usage(response, "prompt_tokens", "completion_tokens")
+    finish_reason = choice.get("finish_reason")
+    if finish_reason == "content_filter":
+        return ProviderReply("", usage, AiRefusalError(f"{model} declined to review (content filter)"))
+    if finish_reason != "stop":
+        return ProviderReply("", usage, _unfinished(finish_reason))
     text = _object(choice.get("message")).get("content")
-    return ProviderReply(text if isinstance(text, str) else "", _usage(response, "prompt_tokens", "completion_tokens"))
+    return ProviderReply(text if isinstance(text, str) else "", usage)
 
 
-def _require_finished(reason: object, expected: str) -> None:
-    """Reject answers that were cut off or stopped for another reason."""
-    if reason != expected:
-        raise AiResponseError(f"answer did not finish ({clean_text(reason) or 'no reason given'})")
+def _unfinished(reason: object) -> AiResponseError:
+    """Return the error for an answer that was cut off or stopped for another reason."""
+    return AiResponseError(f"answer did not finish ({clean_text(reason) or 'no reason given'})")
 
 
 def _object(value: object) -> dict[str, object]:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
+from functools import cached_property
 from pathlib import PurePosixPath
 from typing import cast
 
@@ -10,13 +12,15 @@ from razin.constants.ai_review import (
     AI_CATEGORY_REVIEWER_MANIPULATION,
     AI_CONCERN_CATEGORIES,
     AI_CONCERN_SEVERITIES,
+    AI_MAX_CHECKED_CONCERNS,
     AI_MAX_CONCERNS,
+    AI_MAX_QUOTE_LENGTH,
     AI_MAX_TEXT_LENGTH,
     AI_MIN_QUOTE_LENGTH,
     AI_VERDICT_RANK,
 )
 from razin.exceptions import AiResponseError
-from razin.model.ai_review import AiAssessment, AiConcern, SkillBundle
+from razin.model.ai_review import AiAssessment, AiConcern, BundledFile, SkillBundle
 from razin.types import Severity
 from razin.types.ai_review import AiVerdict
 
@@ -36,13 +40,14 @@ def parse_assessment(text: str, bundle: SkillBundle) -> AiAssessment:
     if not isinstance(raw_concerns, list):
         raise AiResponseError("answer has no list of concerns")
 
-    files = {file.path: file.text for file in bundle.files}
-    verified = [concern for raw in raw_concerns if (concern := _verify_concern(raw, files)) is not None]
+    sources = {file.shown_path: _Source(file) for file in bundle.files}
+    # Severe concerns go first, so that neither limit drops them in favor of minor ones.
+    checked = sorted(raw_concerns, key=_severity_rank, reverse=True)[:AI_MAX_CHECKED_CONCERNS]
+    verified = [concern for raw in checked if (concern := _verify_concern(raw, sources)) is not None]
     if verdict != "benign" and not verified:
         raise AiResponseError(f"{verdict} verdict has no concern that matches the reviewed files")
     if verdict == "benign" and any(_contradicts_benign(concern) for concern in verified):
         verdict = "suspicious"
-    verified.sort(key=lambda concern: -AI_CONCERN_SEVERITIES.index(concern.severity))
     return AiAssessment(
         verdict=cast(AiVerdict, verdict),
         summary=clean_text(payload.get("summary")),
@@ -80,7 +85,46 @@ def _contradicts_benign(concern: AiConcern) -> bool:
     return concern.severity == "high" or concern.category == AI_CATEGORY_REVIEWER_MANIPULATION
 
 
-def _verify_concern(raw: object, files: dict[str, str]) -> AiConcern | None:
+class _Source:
+    """One reviewed file, prepared once for many quote lookups."""
+
+    def __init__(self, file: BundledFile) -> None:
+        """Store the file; its text is prepared on first use."""
+        self.path = file.path
+        self._file = file
+
+    def find_line(self, quote: str) -> int | None:
+        """Return the 1-based line where *quote* starts, ignoring differences in whitespace."""
+        words = " ".join(quote[:AI_MAX_QUOTE_LENGTH].split())
+        if len(quote) > AI_MAX_QUOTE_LENGTH or len(words) < AI_MIN_QUOTE_LENGTH:
+            return None
+        text, offsets, numbers = self._index
+        position = text.find(words)
+        return numbers[bisect_right(offsets, position) - 1] if position >= 0 else None
+
+    @cached_property
+    def _index(self) -> tuple[str, list[int], list[int]]:
+        """Return the text with single spaces, and the offset and number of each line that is not blank."""
+        parts: list[str] = []
+        offsets: list[int] = []
+        numbers: list[int] = []
+        offset = 0
+        for number, line in enumerate(self._file.text.splitlines(), start=1):
+            if words := " ".join(line.split()):
+                parts.append(words)
+                offsets.append(offset)
+                numbers.append(number)
+                offset += len(words) + 1
+        return " ".join(parts), offsets, numbers
+
+
+def _severity_rank(raw: object) -> int:
+    """Return the rank of a raw concern, or -1 when it has no valid severity."""
+    severity = raw.get("severity") if isinstance(raw, dict) else None
+    return AI_CONCERN_SEVERITIES.index(cast(Severity, severity)) if severity in AI_CONCERN_SEVERITIES else -1
+
+
+def _verify_concern(raw: object, sources: dict[str, _Source]) -> AiConcern | None:
     """Return the concern when it is well formed and its quote exists."""
     if not isinstance(raw, dict):
         return None
@@ -89,44 +133,15 @@ def _verify_concern(raw: object, files: dict[str, str]) -> AiConcern | None:
         return None
     if not isinstance(path, str) or not isinstance(quote, str):
         return None
-    path = PurePosixPath(path).as_posix()
-    line = _find_quote(files.get(path, ""), quote)
-    if line is None:
+    source = sources.get(path) or sources.get(PurePosixPath(path).as_posix())
+    line = source.find_line(quote) if source is not None else None
+    if source is None or line is None:
         return None
     return AiConcern(
         category=category,
         severity=cast(Severity, severity),
-        path=path,
+        path=source.path,
         line=line,
         quote=clean_text(quote),
         explanation=clean_text(raw.get("explanation")),
     )
-
-
-def _find_quote(text: str, quote: str) -> int | None:
-    """Return the 1-based line where *quote* starts, ignoring differences in whitespace."""
-    words = quote.split()
-    if len("".join(words)) < AI_MIN_QUOTE_LENGTH:
-        return None
-    lines = [" ".join(line.split()) for line in text.splitlines()]
-    position = " ".join(lines).find(" ".join(words))
-    if position < 0:
-        return _find_across_blank_lines(lines, " ".join(words))
-    for number, line in enumerate(lines, start=1):
-        if position <= len(line):
-            return number
-        position -= len(line) + 1
-    return None
-
-
-def _find_across_blank_lines(lines: list[str], quote: str) -> int | None:
-    """Return the start line of a quote that spans blank lines."""
-    numbered = [(number, line) for number, line in enumerate(lines, start=1) if line]
-    position = " ".join(line for _, line in numbered).find(quote)
-    if position < 0:
-        return None
-    for number, line in numbered:
-        if position <= len(line):
-            return number
-        position -= len(line) + 1
-    return None

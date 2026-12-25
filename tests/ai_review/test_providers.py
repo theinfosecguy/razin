@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from razin.ai_review.cancellation import StopSignal
 from razin.ai_review.providers import request_review
 from razin.constants.ai_review import AI_RESPONSE_SCHEMA
 from razin.exceptions import AiRefusalError, AiResponseError
@@ -14,7 +15,7 @@ from .conftest import API_KEY, BENIGN, FakeProvider, Reply, claude_reply, deepse
 
 def test_claude_request_format(provider: FakeProvider, claude: AiProviderSpec) -> None:
     """Claude gets the schema, and no parameter that current models reject."""
-    reply = request_review(claude, model="claude-opus-5-6", api_key=API_KEY, prompt="files")
+    reply = request_review(claude, model="claude-opus-5-6", api_key=API_KEY, prompt="files", stop=StopSignal())
     request = provider.requests[0]
 
     assert reply.usage == TokenUsage(100, 10)
@@ -29,7 +30,7 @@ def test_deepseek_request_format(provider: FakeProvider, deepseek: AiProviderSpe
     """DeepSeek gets JSON mode with the schema in the prompt."""
     provider.script = [deepseek_reply(BENIGN)]
 
-    reply = request_review(deepseek, model="deepseek-flash", api_key=API_KEY, prompt="files")
+    reply = request_review(deepseek, model="deepseek-flash", api_key=API_KEY, prompt="files", stop=StopSignal())
     request = provider.requests[0]
 
     assert reply.usage == TokenUsage(100, 10)
@@ -54,7 +55,7 @@ def test_claude_unfinished_answers(
     provider.script = [reply]
 
     with pytest.raises(error):
-        request_review(claude, model="m", api_key=API_KEY, prompt="files")
+        _review(claude)
 
 
 @pytest.mark.parametrize(
@@ -74,4 +75,11 @@ def test_deepseek_unfinished_answers(
     provider.script = [reply]
 
     with pytest.raises(error):
-        request_review(deepseek, model="m", api_key=API_KEY, prompt="files")
+        _review(deepseek)
+
+
+def _review(spec: AiProviderSpec) -> None:
+    """Request a review and raise the error of an unusable answer."""
+    reply = request_review(spec, model="m", api_key=API_KEY, prompt="files", stop=StopSignal())
+    if reply.error is not None:
+        raise reply.error

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .ai_review import AiProviderError, AiRefusalError, AiResponseError, AiReviewError
+from .ai_review import AiProviderError, AiRefusalError, AiResponseError, AiReviewError, AiReviewStoppedError
 from .base import RazinError
 from .config import ConfigError
 from .dsl import DslCompileError, DslError, DslRuntimeError, DslSchemaError
@@ -14,6 +14,7 @@ __all__ = [
     "AiRefusalError",
     "AiResponseError",
     "AiReviewError",
+    "AiReviewStoppedError",
     "ConfigError",
     "DslCompileError",
     "DslError",

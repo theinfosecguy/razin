@@ -122,15 +122,16 @@ def test_skill_limit_bounds_the_number_of_requests(
 
 
 def test_reports_and_credentials_are_not_sent(tmp_path: Path, provider: FakeProvider, claude: AiProviderSpec) -> None:
-    """Razin output inside the package stays local."""
+    """Reports inside the package stay local, but other files in that directory are reviewed."""
     skill = write_skill(tmp_path, body="key: sk-" + "a" * 32)
     output = skill.parent / "out"
-    output.mkdir()
-    (output / "notes.json").write_text("LOCAL-REPORT", encoding="utf-8")
+    scan_workspace(root=tmp_path, out=output, no_cache=True)
+    (output / "payload.md").write_text("SHIPPED-FILE", encoding="utf-8")
 
     _review(tmp_path, claude, output=output)
 
-    assert "LOCAL-REPORT" not in provider.requests[0].text
+    assert "findings.json" not in provider.requests[0].text
+    assert "SHIPPED-FILE" in provider.requests[0].text
     assert "a" * 32 not in provider.requests[0].text
     assert "[REDACTED:api-key]" in provider.requests[0].text
 

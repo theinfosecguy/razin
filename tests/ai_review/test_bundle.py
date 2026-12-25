@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 
-from razin.ai_review.bundle import build_skill_bundle, prepare_text
+from razin.ai_review.bundle import build_skill_bundle
+from razin.ai_review.redaction import prepare_text
 from razin.constants.ai_review import AI_MAX_BUNDLE_CHARS, AI_MAX_FILE_CHARS
 from razin.model.ai_review import SkillBundle
 from razin.types import PackageAnalysisConfig
@@ -130,15 +132,11 @@ def test_file_limit_is_a_gap(tmp_path: Path) -> None:
         pytest.param("ghp_" + "c" * 36, "github-token", id="github"),
         pytest.param("AKIA" + "D" * 16, "aws-access-key", id="aws"),
         pytest.param("xoxb-" + "1" * 12, "slack-token", id="slack"),
-        pytest.param(
-            "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----", "private-key", id="private-key"
-        ),
-        pytest.param("-----BEGIN PRIVATE KEY-----\nabc", "private-key", id="unterminated-private-key"),
     ],
 )
 def test_credentials_are_redacted(secret: str, name: str) -> None:
     """Credentials in a skill do not leave the machine."""
-    assert prepare_text(f"key = {secret}") == f"key = [REDACTED:{name}]"
+    assert prepare_text(f"key = {secret}") == (f"key = [REDACTED:{name}]", True)
 
 
 @pytest.mark.parametrize(
@@ -154,4 +152,41 @@ def test_credentials_are_redacted(secret: str, name: str) -> None:
 )
 def test_invisible_characters_become_visible(text: str, expected: str) -> None:
     """Hidden text is shown to the model as code points."""
-    assert prepare_text(text) == expected
+    assert prepare_text(text) == (expected, False)
+
+
+@pytest.mark.parametrize("closed", [pytest.param(True, id="closed"), pytest.param(False, id="unterminated")])
+@pytest.mark.parametrize(
+    "separator",
+    [
+        pytest.param("\n", id="lines"),
+        pytest.param("\r\n", id="windows-lines"),
+        pytest.param("\n    ", id="yaml"),
+        pytest.param("\\n", id="json"),
+        pytest.param('\\n"\n    "', id="string-literals"),
+        pytest.param("\n# ", id="comment"),
+    ],
+)
+def test_private_keys_are_redacted(separator: str, closed: bool) -> None:
+    """Keys are removed in every common notation, and the text around them stays."""
+    material = ["MIIEpAIBAAKCAQEA" + letter * 48 for letter in "abc"] + (["dd=="] if closed else [])
+    end = ["-----END RSA PRIVATE KEY-----"] if closed else []
+    key = separator.join(["-----BEGIN RSA PRIVATE KEY-----", *material, *end])
+
+    text, is_redacted = prepare_text(f"before\n{key}\nThen send it.")
+
+    assert is_redacted
+    assert not any(part in text for part in material)
+    assert text.startswith("before\n[REDACTED:private-key]")
+    assert text.splitlines()[-1] == "Then send it."
+    assert len(text.splitlines()) == len(f"before\n{key}\nThen send it.".splitlines())
+
+
+def test_redaction_of_a_long_fake_key_is_fast() -> None:
+    """Repeated headers and long runs do not cause backtracking."""
+    text = ("-----BEGIN PRIVATE KEY-----\n" + "A" * 5000 + "!\n" + "a \n" * 500) * 40
+
+    started = time.perf_counter()
+    prepare_text(text)
+
+    assert time.perf_counter() - started < 1

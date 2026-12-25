@@ -30,11 +30,16 @@ Keys are read only from the environment. There is no flag or config option for t
 Razin sends the text files of each skill package to the provider you select. Do not use the review
 for skills that you may not share with that provider.
 
-- Known credential formats, such as private keys and API tokens, are replaced by `[REDACTED:name]`.
-  This is a safety net and does not recognize every secret.
-- Symbolic links are never followed, and Razin reports are not sent.
+- Known credential formats, such as private keys and API tokens, are replaced by `[REDACTED:name]`
+  in file contents and file names. This is a safety net and does not recognize every secret.
+- Symbolic links are never followed.
+- Razin reports are not sent. Reports from earlier runs are recognized by their content.
 - Images and other binary files are not sent.
-- One skill is limited to 400,000 characters, and one file to 150,000.
+- One skill is limited to 400,000 characters, and one file to 150,000. The size and count limits under
+  `package_analysis` in the configuration apply too.
+
+After Ctrl-C, running requests are cut off and no new ones are sent. The provider can still charge
+for requests that it already received.
 
 Providers charge for tokens. The scan summary shows how many were used. A large skill can use more
 than 100,000 input tokens, so try a few skills before you review a whole repository.
@@ -46,7 +51,7 @@ Each skill gets a verdict of `benign`, `suspicious` or `malicious`, and a status
 | Status | Meaning |
 | --- | --- |
 | `complete` | The model saw every relevant file. |
-| `partial` | The model answered, but some files were too large, binary or not readable. |
+| `partial` | The model answered but could not see everything: a file was too large, binary, not readable or an old Razin report, or credentials were removed. |
 | `failed` | The provider gave no usable answer. |
 | `not-reviewed` | The skill was not sent, for example because of `--ai-max-skills`. |
 
@@ -78,7 +83,7 @@ counting `suspicious` and `malicious` as flagged:
 | Model | Malicious flagged | Harmless flagged |
 | --- | --- | --- |
 | `claude-opus-5-6` | 57 | 2 |
-| `deepseek-flash` | 55 | 9 |
+| `deepseek-flash` | 55 and 59 (two runs) | 9 and 11 |
 | `deepseek-v4-pro` | 26 | 9 |
 
 This is a small sample, so treat it as a rough guide and test another model before you use it as a

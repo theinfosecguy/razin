@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from razin.ai_review import providers, transport
+from razin.ai_review import providers
+from razin.ai_review.cancellation import StopSignal
 from razin.model.ai_review import AiProviderSpec
 
 API_KEY = "test-key-1234567890"
@@ -25,6 +28,7 @@ class Reply:
     status: int = 200
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
+    trickle: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,12 +63,25 @@ class FakeProvider:
                 body = self.rfile.read(int(self.headers["content-length"]))
                 request = ReceivedRequest({k.lower(): v for k, v in self.headers.items()}, json.loads(body))
                 reply = provider.next_reply(request)
+                if reply.trickle is not None:
+                    self.send_slowly(reply)
+                    return
                 self.send_response(reply.status)
                 headers = {"content-length": str(len(reply.body)), **reply.headers}
                 for name, value in headers.items():
                     self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(reply.body)
+
+            def send_slowly(self, reply: Reply) -> None:
+                """Send the headers or the body one byte at a time."""
+                head = f"HTTP/1.1 {reply.status} X\r\ncontent-length: {len(reply.body)}\r\n".encode()
+                fast, slow = (head + b"\r\n", reply.body) if reply.trickle == "body" else (head, b"x-a: " + reply.body)
+                with contextlib.suppress(OSError):
+                    self.wfile.write(fast)
+                    for byte in slow:
+                        self.wfile.write(bytes([byte]))
+                        time.sleep(0.03)
 
             def log_message(self, format: str, *args: object) -> None:
                 """Keep test output quiet."""
@@ -143,7 +160,12 @@ def write_skill(
 def delays(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record retry delays instead of waiting."""
     recorded: list[float] = []
-    monkeypatch.setattr(transport.time, "sleep", recorded.append)
+
+    def record(stop: StopSignal, seconds: float) -> None:
+        recorded.append(seconds)
+        stop.check()
+
+    monkeypatch.setattr(StopSignal, "wait", record)
     return recorded
 
 

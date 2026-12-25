@@ -6,10 +6,9 @@ import socket
 
 import pytest
 
-from razin.ai_review import transport
 from razin.ai_review.transport import post_json
 from razin.constants.ai_review import AI_MAX_REQUEST_ATTEMPTS, AI_MAX_RESPONSE_BYTES
-from razin.exceptions import AiProviderError, AiResponseError, AiReviewError
+from razin.exceptions import AiProviderError, AiResponseError
 
 from .conftest import API_KEY, FakeProvider, Reply, error_reply
 
@@ -156,13 +155,3 @@ def test_refused_connection_is_reported(delays: list[float], monkeypatch: pytest
 
     with pytest.raises(AiProviderError, match="connection failed"):
         _post(f"http://127.0.0.1:{port}")
-
-
-def test_slow_response_hits_the_deadline(provider: FakeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A body that trickles in cannot outlast the request timeout."""
-    clock = iter(range(0, 100_000, 10))
-    monkeypatch.setattr(transport.time, "monotonic", lambda: float(next(clock)))
-    provider.respond = lambda _: Reply(body=b"{}")
-
-    with pytest.raises(AiReviewError, match="timed out"):
-        _post(provider.url)

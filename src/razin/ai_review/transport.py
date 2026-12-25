@@ -5,13 +5,16 @@ from __future__ import annotations
 import http.client
 import json
 import random
-import time
+import threading
 from collections.abc import Mapping
+from dataclasses import dataclass
 from email.message import Message
-from typing import IO
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request
+from urllib.response import addinfourl
 
+from razin.ai_review.cancellation import StopSignal
+from razin.ai_review.connection import ConnectionGuard, build_guarded_opener
 from razin.ai_review.response import clean_text
 from razin.constants.ai_review import (
     AI_ERROR_DETAIL_MAX_LENGTH,
@@ -30,14 +33,13 @@ from razin.constants.ai_review import (
 from razin.exceptions import AiProviderError, AiResponseError
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Refuse redirects, which would forward the API key to another address."""
+@dataclass(frozen=True)
+class _Response:
+    """Status, headers and body of one answered request."""
 
-    def redirect_request(
-        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: Message, newurl: str
-    ) -> Request | None:
-        """Return None so that the redirect surfaces as an HTTP error."""
-        return None
+    status: int
+    headers: Message
+    body: bytes
 
 
 def post_json(
@@ -47,53 +49,90 @@ def post_json(
     payload: Mapping[str, object],
     api_key: str,
     timeout: float = AI_REQUEST_TIMEOUT_SECONDS,
+    stop: StopSignal | None = None,
 ) -> dict[str, object]:
     """Post *payload* and return the JSON object in the response.
 
     Connection errors, rate limits and server errors are retried with backoff.
+    *timeout* covers one whole attempt. Nothing is sent once *stop* is set.
     *api_key* is removed from every error message.
     """
+    stop = stop or StopSignal()
     request = Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"content-type": "application/json", **headers},
         method="POST",
     )
-    opener = build_opener(_NoRedirectHandler)
     for attempt in range(1, AI_MAX_REQUEST_ATTEMPTS + 1):
         last_attempt = attempt == AI_MAX_REQUEST_ATTEMPTS
         try:
-            deadline = time.monotonic() + timeout
-            with opener.open(request, timeout=timeout) as response:
-                return _parse_object(_read_bounded(response, deadline))
-        except HTTPError as exc:
-            with exc:
-                error = _describe_http_error(exc, api_key)
-                if last_attempt or not _should_retry(exc, error):
-                    raise error from None
-                delay = _retry_delay(attempt, exc.headers.get("retry-after"))
-        except (URLError, OSError, http.client.HTTPException) as exc:
+            response = _send(request, timeout, stop)
+        except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
             if last_attempt:
                 reason = clean_text(str(getattr(exc, "reason", exc)), AI_ERROR_DETAIL_MAX_LENGTH)
                 raise AiProviderError(f"connection failed: {reason or type(exc).__name__}") from None
             delay = _retry_delay(attempt, None)
-        time.sleep(delay)
+        else:
+            if response.status < 300:
+                return _parse_object(response.body)
+            error = _describe_http_error(response, api_key)
+            if last_attempt or not _should_retry(response, error):
+                raise error
+            delay = _retry_delay(attempt, response.headers.get("retry-after"))
+        stop.wait(delay)
     raise AssertionError("unreachable")
 
 
-def _read_bounded(response: http.client.HTTPResponse, deadline: float) -> bytes:
-    """Read a response body within the size limit and the deadline."""
+def _send(request: Request, timeout: float, stop: StopSignal) -> _Response:
+    """Make one attempt that ends at the deadline or when *stop* aborts it."""
+    guard = ConnectionGuard()
+    expired = threading.Event()
+
+    def expire() -> None:
+        expired.set()
+        guard.cut()
+
+    timer = threading.Timer(timeout, expire)
+    timer.daemon = True
+    with stop.abortable(guard.cut):
+        timer.start()
+        try:
+            return _exchange(request, timeout, guard)
+        except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
+            # Cutting a connection surfaces as one of several errors, depending on what was being read.
+            if guard.is_cut:
+                stop.check()
+            if expired.is_set() or isinstance(getattr(exc, "reason", exc), TimeoutError):
+                # The provider may have done, and billed, the work: do not repeat it.
+                raise AiProviderError(f"no answer within {timeout:g} seconds") from None
+            raise
+        finally:
+            timer.cancel()
+
+
+def _exchange(request: Request, timeout: float, guard: ConnectionGuard) -> _Response:
+    """Send the request and read the whole response, whatever its status."""
+    try:
+        with build_guarded_opener(guard).open(request, timeout=timeout) as reply:
+            return _Response(reply.status, reply.headers, _read_bounded(reply, guard))
+    except HTTPError as error:
+        with error:
+            return _Response(error.code, error.headers, _read_bounded(error, guard))
+
+
+def _read_bounded(reply: http.client.HTTPResponse | addinfourl, guard: ConnectionGuard) -> bytes:
+    """Read a body within the size limit, and reject bodies that were cut short."""
     chunks: list[bytes] = []
     size = 0
-    while chunk := response.read1(AI_RESPONSE_CHUNK_BYTES):
+    while chunk := reply.read1(AI_RESPONSE_CHUNK_BYTES):  # type: ignore[union-attr]
         size += len(chunk)
         if size > AI_MAX_RESPONSE_BYTES:
             raise AiResponseError("response exceeds the size limit")
-        if time.monotonic() > deadline:
-            raise TimeoutError("timed out")
         chunks.append(chunk)
-    if response.length:
-        raise http.client.IncompleteRead(b"", response.length)
+    missing = reply.length  # type: ignore[union-attr]
+    if missing or guard.is_cut:
+        raise http.client.IncompleteRead(b"", missing or None)
     return b"".join(chunks)
 
 
@@ -108,31 +147,30 @@ def _parse_object(body: bytes) -> dict[str, object]:
     return payload
 
 
-def _describe_http_error(error: HTTPError, api_key: str) -> AiProviderError:
+def _describe_http_error(response: _Response, api_key: str) -> AiProviderError:
     """Return a safe error with the status and the message of the provider."""
     detail, code = "", None
     try:
-        payload = json.loads(error.read(AI_RESPONSE_CHUNK_BYTES))
-        body = payload["error"]
+        body = json.loads(response.body)["error"]
         detail = clean_text(str(body["message"]).replace(api_key, "***"), AI_ERROR_DETAIL_MAX_LENGTH)
         code = (body.get("details") or {}).get("error_code")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, http.client.HTTPException):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         pass
-    if error.code == AI_REJECTED_KEY_STATUS:
+    if response.status == AI_REJECTED_KEY_STATUS:
         # Providers can repeat part of the key in this message.
         detail = AI_REJECTED_KEY_DETAIL
-    message = f"HTTP {error.code}" + (f": {detail}" if detail else "")
-    return AiProviderError(message, fatal=error.code in AI_FATAL_STATUSES or code == AI_SPEND_LIMIT_ERROR_CODE)
+    message = f"HTTP {response.status}" + (f": {detail}" if detail else "")
+    return AiProviderError(message, fatal=response.status in AI_FATAL_STATUSES or code == AI_SPEND_LIMIT_ERROR_CODE)
 
 
-def _should_retry(response: HTTPError, error: AiProviderError) -> bool:
+def _should_retry(response: _Response, error: AiProviderError) -> bool:
     """Return True when another attempt can succeed."""
     if error.fatal:
         return False
     advice = response.headers.get("x-should-retry")
     if advice in {"true", "false"}:
         return advice == "true"
-    return response.code in AI_RETRYABLE_STATUSES or response.code >= 500
+    return response.status in AI_RETRYABLE_STATUSES or response.status >= 500
 
 
 def _retry_delay(attempt: int, retry_after: str | None) -> float:

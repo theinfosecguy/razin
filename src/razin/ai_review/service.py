@@ -2,32 +2,33 @@
 
 from __future__ import annotations
 
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from razin.ai_review.bundle import build_skill_bundle
+from razin.ai_review.cancellation import StopSignal
 from razin.ai_review.prompt import build_user_prompt
 from razin.ai_review.providers import request_review
 from razin.ai_review.response import parse_assessment
 from razin.config import RazinConfig
 from razin.constants.ai_review import (
     AI_DEFAULT_MAX_SKILLS,
+    AI_INTERRUPTED_REASON,
     AI_MAX_ANSWER_ATTEMPTS,
     AI_MAX_CONCURRENCY,
     NOT_REVIEWED_DISCOVERY,
     NOT_REVIEWED_LIMIT,
     NOT_REVIEWED_STOPPED,
 )
-from razin.exceptions import AiProviderError, AiRefusalError, AiResponseError, AiReviewError
+from razin.exceptions import AiProviderError, AiRefusalError, AiResponseError, AiReviewError, AiReviewStoppedError
 from razin.model.ai_review import AiProviderSpec, AiReviewResult, AiSkillReview, SkillBundle, TokenUsage
 from razin.scanner.discovery import (
     assign_unique_issue_names,
     assign_unique_skill_names,
     discover_skill_files_with_issues,
 )
-from razin.scanner.output_paths import generated_output_exclusions
+from razin.scanner.output_paths import generated_report_paths
 from razin.types.ai_review import AiReviewStatus
 
 
@@ -64,20 +65,21 @@ class _Reviewer:
         self._excluded_paths = excluded_paths
         self._output = output
         self._report_names = report_names
-        self._stopped = threading.Event()
-        self._stop_reason = ""
+        self.stop = StopSignal()
 
     def review(self, skill: _Skill) -> AiSkillReview:
         """Review one skill and turn every expected failure into an outcome."""
-        if self._stopped.is_set():
-            return self.outcome(skill, "not-reviewed", reason=NOT_REVIEWED_STOPPED.format(reason=self._stop_reason))
+        try:
+            self.stop.check()
+        except AiReviewStoppedError as exc:
+            return self.outcome(skill, "not-reviewed", reason=NOT_REVIEWED_STOPPED.format(reason=exc))
         bundle = build_skill_bundle(
             skill.file,
             limits=self._config.package_analysis,
             reviewed_directories=self._reviewed_directories,
             excluded_paths=(
                 *self._excluded_paths,
-                *generated_output_exclusions(self._output, skill.file.parent, self._report_names),
+                *generated_report_paths(self._output, self._report_names),
             ),
         )
         return self._review_bundle(skill, bundle)
@@ -105,9 +107,11 @@ class _Reviewer:
 
     def _fail(self, skill: _Skill, bundle: SkillBundle, error: AiReviewError, usage: TokenUsage) -> AiSkillReview:
         """Record a failed review and stop the run after a fatal provider error."""
+        if isinstance(error, AiReviewStoppedError):
+            reason = NOT_REVIEWED_STOPPED.format(reason=error)
+            return self.outcome(skill, "not-reviewed", bundle=bundle, reason=reason, usage=usage)
         if isinstance(error, AiProviderError) and error.fatal:
-            self._stop_reason = str(error)
-            self._stopped.set()
+            self.stop.stop(str(error))
         return self.outcome(skill, "failed", bundle=bundle, reason=str(error), usage=usage)
 
     def _review_bundle(self, skill: _Skill, bundle: SkillBundle) -> AiSkillReview:
@@ -119,8 +123,10 @@ class _Reviewer:
         while True:
             attempts += 1
             try:
-                reply = request_review(self._spec, model=model, api_key=self._api_key, prompt=prompt)
+                reply = request_review(self._spec, model=model, api_key=self._api_key, prompt=prompt, stop=self.stop)
                 usage += reply.usage
+                if reply.error is not None:
+                    raise reply.error
                 assessment = parse_assessment(reply.text, bundle)
             except AiRefusalError as exc:
                 fallback = self._spec.fallback_for(model)
@@ -176,10 +182,15 @@ def review_workspace(
         reviewed_directories=frozenset(skill.file.parent for skill in selected),
         excluded_paths=excluded_paths,
         output=output,
-        report_names=tuple(names.values()),
+        report_names=(*names.values(), *issue_names.values()),
     )
     with ThreadPoolExecutor(max_workers=AI_MAX_CONCURRENCY) as pool:
-        reviews = list(pool.map(reviewer.review, selected))
+        try:
+            reviews = list(pool.map(reviewer.review, selected))
+        except BaseException:
+            # Workers would otherwise go on with retries and fallbacks after Ctrl-C.
+            reviewer.stop.stop(AI_INTERRUPTED_REASON, abort_running=True)
+            raise
     reviews.extend(reviewer.outcome(skill, "not-reviewed", reason=NOT_REVIEWED_LIMIT) for skill in over_limit)
     for issue in issues:
         skipped = _Skill(issue.path, issue_names[issue.path], issue.path.relative_to(root).as_posix())

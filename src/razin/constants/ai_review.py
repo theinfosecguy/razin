@@ -58,6 +58,9 @@ AI_MAX_BUNDLE_CHARS: int = 400_000
 AI_MAX_FILE_CHARS: int = 150_000
 AI_MIN_PARTIAL_FILE_CHARS: int = 500
 AI_MAX_LISTED_OMISSIONS: int = 100
+# Longest credential that must not be split when a file is cut.
+AI_MAX_TOKEN_CHARS: int = 512
+TRAILING_WORD_RE: Pattern[str] = re.compile(r"(?<!\S)\S+\Z")
 
 # Version-control data and tool caches are not part of the shipped skill.
 AI_UNSHIPPED_DIRECTORIES: frozenset[str] = frozenset(
@@ -70,13 +73,26 @@ OMITTED_DIRECTORY: str = "directory-not-entered"
 OMITTED_LIMIT: str = "package-limit-reached"
 OMITTED_MEDIA: str = "media-not-shown"
 OMITTED_NESTED: str = "nested-skill-reviewed-separately"
+OMITTED_REDACTED: str = "credentials-removed"
+OMITTED_REPORT: str = "razin-report-not-sent"
 OMITTED_SYMLINK: str = "symbolic-link-not-followed"
 OMITTED_TRUNCATED: str = "file-truncated"
 OMITTED_UNREADABLE: str = "file-unreadable"
 
+AI_INTERRUPTED_REASON: str = "interrupted"
 NOT_REVIEWED_LIMIT: str = "not reviewed: --ai-max-skills limit reached"
 NOT_REVIEWED_DISCOVERY: str = "not reviewed: skill file was skipped by the scan"
 NOT_REVIEWED_STOPPED: str = "not reviewed: stopped after a provider error ({reason})"
+
+# Keys that together identify one type of Razin report.
+REPORT_OBJECT_KEYS: tuple[frozenset[str], ...] = (
+    frozenset({"rule_id", "evidence", "signal_kind", "classification", "score"}),
+    frozenset({"schema_version", "skill", "finding_count", "review_priority"}),
+    frozenset({"contract_sha256", "fact_policy_sha256", "reason_codes"}),
+    frozenset({"provider", "discarded_concerns", "omitted", "verdict"}),
+    frozenset({"version", "namespaces"}),
+)
+QUIET_RECORD_KEYS: frozenset[str] = frozenset({"type", "version", "timestamp", "data"})
 
 # Invisible characters are written as visible code points, except inside emoji.
 INVISIBLE_OR_EMOJI_RE: Pattern[str] = re.compile(
@@ -86,10 +102,19 @@ INVISIBLE_OR_EMOJI_RE: Pattern[str] = re.compile(
 INVISIBLE_CHAR_FORMAT: str = "[U+{code:04X}]"
 
 # Credentials that must not leave the machine. The name is kept as a hint for the model.
+_KEY_GAP: str = r"""(?:[\s"'`#>|,;*]|\\[nrt])*+"""
 SECRET_REDACTIONS: tuple[tuple[str, Pattern[str]], ...] = (
     (
         "private-key",
-        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL),
+        # Only key material is removed, so that a fake block cannot hide instructions. Between its
+        # lines, keys in JSON, source code and comments have escapes, quotes or comment signs.
+        re.compile(
+            r"-----BEGIN (?:[A-Z]+ ){0,3}PRIVATE KEY-----"
+            rf"(?:{_KEY_GAP}(?:Proc-Type: 4,ENCRYPTED|DEK-Info: [A-Z0-9-]{{1,30}},[0-9A-Fa-f]{{1,64}}))*+"
+            rf"(?:{_KEY_GAP}[A-Za-z0-9+/]{{16,}}+={{0,2}}+)*+"
+            rf"(?:{_KEY_GAP}[A-Za-z0-9+/]{{1,15}}={{0,2}}(?={_KEY_GAP}-----END))?+"
+            rf"(?:{_KEY_GAP}-----END (?:[A-Z]+ ){{0,3}}PRIVATE KEY-----)?+"
+        ),
     ),
     ("anthropic-key", re.compile(r"\bsk-ant-[\w-]{16,}")),
     ("api-key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
@@ -120,6 +145,9 @@ AI_CONCERN_CATEGORIES: tuple[str, ...] = (
     "other",
 )
 AI_MAX_CONCERNS: int = 20
+# Concerns beyond this number are discarded before their quotes are looked up.
+AI_MAX_CHECKED_CONCERNS: int = 100
+AI_MAX_QUOTE_LENGTH: int = 2_000
 AI_MAX_TEXT_LENGTH: int = 1_000
 AI_MIN_QUOTE_LENGTH: int = 4
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from razin.constants.ai_review import AI_REVIEW_SCHEMA_VERSION
+from razin.exceptions import AiReviewError
 from razin.types import Severity
 from razin.types.ai_review import AiProviderName, AiReviewStatus, AiVerdict
 
@@ -27,10 +28,15 @@ class AiProviderSpec:
 
 @dataclass(frozen=True)
 class BundledFile:
-    """Text of one package member as it is shown to the model."""
+    """Text of one package member as it is shown to the model.
+
+    *path* is the real name and stays local. *shown_path* is what the model
+    sees, without credentials.
+    """
 
     path: str
     text: str
+    shown_path: str
 
 
 @dataclass(frozen=True)
@@ -43,7 +49,12 @@ class OmittedMember:
 
     path: str
     reason: str
+    shown_path: str
     is_gap: bool = True
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the entry of the JSON report."""
+        return {"path": self.path, "reason": self.reason, "is_gap": self.is_gap}
 
 
 @dataclass(frozen=True)
@@ -95,10 +106,15 @@ class TokenUsage:
 
 @dataclass(frozen=True)
 class ProviderReply:
-    """Text answer and token usage of one successful request."""
+    """Answer of one billed request.
+
+    *error* is set when the response holds no usable answer. The usage is
+    kept because the provider bills it anyway.
+    """
 
     text: str
     usage: TokenUsage
+    error: AiReviewError | None = None
 
 
 @dataclass(frozen=True)
@@ -128,7 +144,7 @@ class AiSkillReview:
             "summary": self.assessment.summary if self.assessment else None,
             "concerns": [asdict(concern) for concern in self.assessment.concerns] if self.assessment else [],
             "discarded_concerns": self.assessment.discarded_concerns if self.assessment else 0,
-            "omitted": [asdict(member) for member in self.omitted],
+            "omitted": [member.to_dict() for member in self.omitted],
             "reason": self.reason,
             "usage": asdict(self.usage),
         }
