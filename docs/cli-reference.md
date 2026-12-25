@@ -53,6 +53,10 @@ razin scan -r . -o output/ --profile balanced
 | `--fail-on-score N` | Exit 1 if non-probabilistic review priority meets or exceeds `N` (0-100). |
 | `--require-complete-coverage` | Exit 1 unless workspace coverage is `complete`. |
 | `--allow-empty` | Exit 0 when no skill is found. Without this flag, an empty scan exits 1. |
+| `--ai-review {claude,deepseek}` | Also review skills with a hosted model. See [AI review](ai-review.md). |
+| `--ai-model MODEL` | Model ID for the AI review. |
+| `--ai-max-skills N` | Send at most `N` skills to the provider (default: 50). |
+| `--fail-on-ai {suspicious,malicious}` | Exit 1 if an AI verdict meets this level or a skill was not fully reviewed. |
 | `--quiet-mode` | Enable quiet mode: write to file only, no stdout output. |
 | `--quiet-output PATH` | Quiet mode output file path. Implies `--quiet-mode` when provided. |
 
@@ -75,6 +79,9 @@ razin scan -r . -o output/ --profile balanced
 | `--allow-empty` with `--fail-on` / `--fail-on-score` | Valid. The gates apply unchanged when a skill is found. |
 | `--allow-empty` with `--profile audit` | Allowed. `--allow-empty` is redundant because `audit` never blocks. |
 | `--allow-empty` with `--no-stdout` / `--quiet-mode` | Valid. The warning that nothing was scanned still goes to stderr. |
+| `--ai-model` / `--ai-max-skills` / `--fail-on-ai` without `--ai-review` | Invalid. Returns exit code `2`. |
+| `--ai-review` without the API key of its provider | Invalid. Returns exit code `2` before scanning. |
+| `--ai-review` with quiet mode | Invalid. Returns exit code `2`. |
 | `--quiet-mode` without `--quiet-output` | Invalid unless config provides `quiet_mode.output_path`. Returns exit code `2`. |
 | `--quiet-output PATH` without `--quiet-mode` | Valid. `--quiet-output` implies quiet mode. |
 | `--quiet-mode` with `-o` / `--output-format` / `--group-by` / `--summary-only` | Invalid. Quiet mode conflicts with these output flags. Returns exit code `2`. |

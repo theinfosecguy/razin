@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from razin.constants.ai_review import AI_REVIEW_FILENAME
 from razin.constants.reporting import (
     CSV_FINDINGS_FILENAME,
     FINDINGS_FILENAME,
@@ -98,7 +99,13 @@ def remove_stale_reports(out_root: Path, active_names: set[str], output_formats:
         if output_format not in output_formats and not path.is_symlink() and path.is_file():
             path.unlink()
 
-    report_names = (FINDINGS_FILENAME, SUMMARY_FILENAME, PURPOSE_ALIGNMENT_FILENAME)
+    for name in active_names:
+        # A review describes one run; an old one must not look like part of this scan.
+        ai_review_path = out_root / name / AI_REVIEW_FILENAME
+        if not ai_review_path.is_symlink() and ai_review_path.is_file():
+            ai_review_path.unlink()
+
+    report_names = (AI_REVIEW_FILENAME, FINDINGS_FILENAME, SUMMARY_FILENAME, PURPOSE_ALIGNMENT_FILENAME)
     for skill_dir in tuple(out_root.iterdir()):
         if skill_dir.name in active_names or skill_dir.is_symlink() or not skill_dir.is_dir():
             continue

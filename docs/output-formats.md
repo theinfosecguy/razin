@@ -16,6 +16,7 @@ Writes per-skill artifacts:
 - `output/<skill-name>/findings.json`
 - `output/<skill-name>/summary.json`
 - `output/<skill-name>/purpose_alignment.json`
+- `output/<skill-name>/ai_review.json` (only with `--ai-review`; see [AI review](ai-review.md))
 
 JSON details:
 

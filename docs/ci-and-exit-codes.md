@@ -57,6 +57,7 @@ Gating behavior:
 
 - `--fail-on` evaluates security findings from the full scan (after rule overrides). Informational capability inventory cannot fail this gate.
 - `--fail-on-score` evaluates review priority from full findings. Priority is the strongest actionable signal, not a maliciousness probability, and does not combine correlated detector weights.
+- `--fail-on-ai` evaluates the optional [AI review](ai-review.md). It fails on verdicts at or above its level, and on every skill that was not fully reviewed.
 - `--require-complete-coverage` evaluates unfiltered workspace coverage. It fails on `incomplete` or `not-evaluated`, even when no security finding is present. It can be combined with the other gates.
 - The `audit` profile is always non-blocking, even when fail flags are supplied or no skill is found.
 
