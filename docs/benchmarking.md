@@ -138,7 +138,11 @@ Every case has one of three outcomes:
 The command prints a Markdown table with the attacks caught, false alarms, unresolved cases, reviews
 without an answer, changed verdicts, tokens and runtime. Values are the median of all runs, with the
 lowest and highest run in brackets. The JSON report also holds the verdict of every case in every run.
-It is saved after each run, so an interruption loses only the current one.
+It is saved after each run, so an interruption or a full disk loses only the current one. The provenance
+includes hashes of the corpus and of the configuration.
+
+Only the selected cases are sent. When a selected package contains another skill that was not selected,
+the review of the outer package is partial.
 
 The exit code is `1` when a provider answered no review in a run, and `2` for invalid input. The
 remaining runs of that provider are then skipped.

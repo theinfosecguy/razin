@@ -10,6 +10,7 @@ from statistics import median
 from scripts.ai_evaluation.constants import (
     AI_EVALUATION_SCHEMA_VERSION,
     COMBINED_SYSTEM_FORMAT,
+    PROVENANCE_KEYS,
     STATIC_SYSTEM,
 )
 from scripts.ai_evaluation.metrics import changed_flags, changed_verdicts, combined_outcomes, score
@@ -38,10 +39,7 @@ def build_report(
             "benign": sum(case.label == "benign" for case in cases),
         },
         "requested_runs": requested_runs,
-        "provenance": {
-            key: static.provenance[key]
-            for key in ("corpus_sha256", "scanner_version", "scanner_source_sha256", "python", "platform")
-        },
+        "provenance": {key: static.provenance[key] for key in PROVENANCE_KEYS},
         "systems": {
             STATIC_SYSTEM: {"score": asdict(static_score), "seconds": round(static.seconds, 2)},
             **{

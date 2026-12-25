@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -162,17 +163,23 @@ def review_workspace(
     max_file_mb: int | None = None,
     excluded_paths: tuple[Path, ...] = (),
     output: Path | None = None,
+    only_paths: Collection[str] | None = None,
 ) -> AiReviewResult:
     """Send the skills below *root* to a provider and return one outcome per skill.
 
     Skill names match those of ``scan_workspace`` for the same settings.
-    Razin reports below *output* are never sent.
+    Razin reports below *output* are never sent. *only_paths* limits the review
+    to these skill files, given relative to *root*; other skills get no outcome.
     """
     root = root.resolve()
     files, issues = discover_skill_files_with_issues(root, config.skill_globs, max_file_mb or config.max_file_mb)
     names, _ = assign_unique_skill_names(files, root)
     issue_names = assign_unique_issue_names([issue.path for issue in issues], root, occupied_names=names.values())
     skills = [_Skill(file, names[file], file.relative_to(root).as_posix()) for file in files]
+    skipped = [_Skill(issue.path, issue_names[issue.path], issue.path.relative_to(root).as_posix()) for issue in issues]
+    if only_paths is not None:
+        skills = [skill for skill in skills if skill.path in only_paths]
+        skipped = [skill for skill in skipped if skill.path in only_paths]
     selected, over_limit = skills[:max_skills], skills[max_skills:]
     reviewer = _Reviewer(
         spec,
@@ -192,9 +199,7 @@ def review_workspace(
             reviewer.stop.stop(AI_INTERRUPTED_REASON, abort_running=True)
             raise
     reviews.extend(reviewer.outcome(skill, "not-reviewed", reason=NOT_REVIEWED_LIMIT) for skill in over_limit)
-    for issue in issues:
-        skipped = _Skill(issue.path, issue_names[issue.path], issue.path.relative_to(root).as_posix())
-        reviews.append(reviewer.outcome(skipped, "not-reviewed", reason=NOT_REVIEWED_DISCOVERY))
+    reviews.extend(reviewer.outcome(skill, "not-reviewed", reason=NOT_REVIEWED_DISCOVERY) for skill in skipped)
     return AiReviewResult(
         provider=spec.name,
         model=model or spec.default_model,

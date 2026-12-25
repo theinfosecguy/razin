@@ -67,6 +67,7 @@ def _review(corpus: StagedCorpus, name: AiProviderName, model: str, api_key: str
         model=model,
         max_skills=sys.maxsize,
         max_file_mb=corpus.max_file_mb,
+        only_paths=frozenset(case.path for case in corpus.cases),
     )
     seconds = time.perf_counter() - started
     reviews = {review.path: review for review in result.reviews}

@@ -13,8 +13,15 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from razin.ai_review import PROVIDERS
+from razin.io import write_text_atomic
 from razin.types.ai_review import AiProviderName
-from scripts.ai_evaluation.constants import DEFAULT_RUNS, DEFAULT_SEED, STAGING_PREFIX
+from scripts.ai_evaluation.constants import (
+    DEFAULT_RUNS,
+    DEFAULT_SEED,
+    REPORT_TEMP_PREFIX,
+    REPORT_TEMP_SUFFIX,
+    STAGING_PREFIX,
+)
 from scripts.ai_evaluation.corpus import stage_corpus
 from scripts.ai_evaluation.model import ProviderEvaluation, StagedCorpus
 from scripts.ai_evaluation.report import build_report, render_table
@@ -44,12 +51,13 @@ def _compare(
     args: argparse.Namespace, corpus: StagedCorpus, models: dict[AiProviderName, str], keys: dict[AiProviderName, str]
 ) -> int:
     """Run every system, and save the report after every run so that an interruption loses little."""
+    manifest_sha256 = hashlib.sha256(args.manifest.read_bytes()).hexdigest()
     static = run_static(corpus)
     finished: dict[AiProviderName, ProviderEvaluation] = {}
 
     def save() -> None:
         report = build_report(
-            manifest_sha256=hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
+            manifest_sha256=manifest_sha256,
             sample_size=args.sample,
             seed=args.seed,
             requested_runs=args.runs,
@@ -57,8 +65,12 @@ def _compare(
             static=static,
             providers=tuple(finished.values()),
         )
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(
+            path=args.output,
+            content=json.dumps(report, indent=2) + "\n",
+            temp_prefix=REPORT_TEMP_PREFIX,
+            temp_suffix=REPORT_TEMP_SUFFIX,
+        )
 
     save()
     for name in args.providers:

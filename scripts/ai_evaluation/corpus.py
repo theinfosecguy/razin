@@ -31,8 +31,7 @@ def stage_corpus(manifest_path: Path, target: Path, *, sample_size: int | None, 
 
     root = target / STAGED_CORPUS_DIRECTORY
     root.mkdir()
-    for sample in selected:
-        package = (corpus_root / sample["path"]).parent
+    for package in _outermost_packages(corpus_root, selected):
         shutil.copytree(package, root / package.relative_to(corpus_root), symlinks=True, dirs_exist_ok=True)
 
     config_path = options["config_path"]
@@ -61,6 +60,12 @@ def stage_corpus(manifest_path: Path, target: Path, *, sample_size: int | None, 
         max_file_mb=options["max_file_mb"],
         cases=tuple(Case(sample["id"], sample["label"], sample["path"]) for sample in selected),
     )
+
+
+def _outermost_packages(corpus_root: Path, samples: list[dict[str, Any]]) -> list[Path]:
+    """Return the package directories to copy, without those inside another one."""
+    packages = {(corpus_root / sample["path"]).parent for sample in samples}
+    return sorted(package for package in packages if packages.isdisjoint(package.parents))
 
 
 def select_samples(samples: list[dict[str, Any]], sample_size: int | None, seed: int) -> list[dict[str, Any]]:

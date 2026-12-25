@@ -167,6 +167,84 @@ def test_interrupted_evaluation_keeps_finished_runs(
     assert len(report["systems"]["static + claude"]["runs"]) == 1
 
 
+def test_failed_save_keeps_the_previous_report(
+    manifest: Path, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A full disk in the second run does not destroy the first one, which was paid for."""
+    resource = pytest.importorskip("resource")
+    from scripts.ai_evaluation import runner
+
+    review = runner.review_workspace
+    output = manifest.parent / "report.json"
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    saved: list[str] = []
+
+    def limited(*args: Any, **kwargs: Any) -> Any:
+        result = review(*args, **kwargs)
+        if provider.requests[4:]:
+            saved.append(output.read_text())
+            resource.setrlimit(resource.RLIMIT_FSIZE, (len(saved[0]), limits[1]))
+        return result
+
+    monkeypatch.setattr(runner, "review_workspace", limited)
+    try:
+        code = main(["--manifest", str(manifest), "--output", str(output), "--providers", "claude", "--runs", "2"])
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+
+    assert code == 2
+    assert "File too large" in capsys.readouterr().err
+    assert output.read_text() == saved[0]
+    assert len(json.loads(saved[0])["systems"]["static + claude"]["runs"]) == 1
+    assert [path.name for path in manifest.parent.glob("*report*")] == ["report.json"]
+
+
+def test_nested_skills_that_were_not_selected_are_not_sent(manifest: Path, provider: FakeProvider) -> None:
+    """Only the announced cases are sent and counted, and the gap in their parent stays visible."""
+    corpus = manifest.parent / "corpus"
+    for name in ("known", "prose", "greeting", "sorting"):
+        write_skill(corpus / name, "nested", body="UNSELECTED")
+
+    code, report = _run(manifest, "--providers", "claude", "--runs", "1", "--sample", "1")
+    run = report["systems"]["static + claude"]["runs"][0]
+
+    assert code == 0
+    assert len(provider.requests) == len(report["cases"]) == 2
+    assert not any("UNSELECTED" in request.text for request in provider.requests)
+    assert run["usage"] == {"input_tokens": 200, "output_tokens": 20}
+    assert run["review_statuses"] == {"partial": 2}
+
+
+def test_parent_and_nested_case_with_a_link(manifest: Path, provider: FakeProvider) -> None:
+    """A nested case is copied once, with its links, and both cases are reviewed."""
+    corpus = manifest.parent / "corpus"
+    nested = write_skill(corpus / "greeting", "nested", files={"notes.txt": "Notes."})
+    (nested.parent / "link.txt").symlink_to("notes.txt")
+    payload = json.loads(manifest.read_text())
+    payload["samples"].append({"id": "nested", "path": "greeting/nested/SKILL.md", "label": "benign"})
+    manifest.write_text(json.dumps(payload))
+
+    code, report = _run(manifest, "--providers", "claude", "--runs", "1")
+
+    assert code == 0
+    assert len(provider.requests) == len(report["cases"]) == 5
+
+
+def test_report_identifies_the_configuration(manifest: Path, provider: FakeProvider) -> None:
+    """Another configuration can change the result, so the report tells them apart."""
+    config = manifest.parent / "razin.yaml"
+    payload = json.loads(manifest.read_text())
+    payload["scanner"] = {"config": "razin.yaml"}
+    manifest.write_text(json.dumps(payload))
+    provenance = []
+    for enabled in ("true", "false"):
+        config.write_text(f"package_analysis:\n  enabled: {enabled}\n")
+        provenance.append(_run(manifest, "--providers", "claude", "--runs", "1")[1]["provenance"])
+
+    changed = {key for key in provenance[0] if provenance[0][key] != provenance[1][key]}
+    assert changed == {"trusted_config_sha256"}
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [
