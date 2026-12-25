@@ -35,6 +35,8 @@ CSV_COLUMNS: tuple[str, ...] = (
 SARIF_VERSION: str = "2.1.0"
 SARIF_SCHEMA_URI: str = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/cos02/schemas/sarif-schema-2.1.0.json"
 SARIF_TOOL_NAME: str = "RAZIN"
+SARIF_TEMP_PREFIX: str = ".sarif_tmp_"
+SARIF_TEMP_SUFFIX: str = ".sarif"
 
 SARIF_SEVERITY_MAP: dict[str, str] = {
     "high": "error",

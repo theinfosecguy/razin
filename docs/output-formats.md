@@ -84,6 +84,27 @@ SARIF details:
   - optional `ruleOverrides`
   - optional `rules_executed`, `rules_disabled`, `disable_sources`
 
+### AI review in SARIF
+
+With `--ai-review`, the file gets a second run with the tool name `RAZIN AI review`. The first run,
+`RAZIN`, holds the deterministic findings and is the same with and without the review. GitHub code
+scanning shows them as two tools, and one upload step covers both.
+
+- Every concern has a rule such as `ai-review/data-exfiltration`, the file and line, and the quote that
+  Razin found there. Concerns without a matching quote are not exported.
+- `properties` holds the `provider`, `model`, `status`, `verdict` and `severity`. The properties of the
+  run list every reviewed skill, including those without a concern.
+- The level is `warning` or `note`, never `error`, so that AI results do not block a pull request on
+  their own. Use `--fail-on-ai` to decide about that. Concerns on a skill with a `benign` verdict are
+  a `note`.
+- A skill whose review is partial, failed or skipped has an `ai-review/incomplete` note. Without it, a
+  provider outage would look like a clean result.
+- `--min-severity` and `--security-only` do not filter AI results.
+
+Alerts of the AI tool stay open in code scanning until a later upload contains an AI run again. After a
+failed review, alerts can be shown as fixed although nobody checked them, so look for
+`ai-review/incomplete` first.
+
 ## Multiple formats in one run
 
 ```bash

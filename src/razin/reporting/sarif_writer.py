@@ -12,6 +12,8 @@ from razin.constants.reporting import (
     SARIF_FINDINGS_FILENAME,
     SARIF_SCHEMA_URI,
     SARIF_SEVERITY_MAP,
+    SARIF_TEMP_PREFIX,
+    SARIF_TEMP_SUFFIX,
     SARIF_TOOL_NAME,
     SARIF_VERSION,
 )
@@ -155,7 +157,7 @@ def write_sarif_findings(
     write_text_atomic(
         path=sarif_path,
         content=json.dumps(envelope, indent=2) + "\n",
-        temp_prefix=".sarif_tmp_",
-        temp_suffix=".sarif",
+        temp_prefix=SARIF_TEMP_PREFIX,
+        temp_suffix=SARIF_TEMP_SUFFIX,
     )
     return sarif_path

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Collection
 from dataclasses import replace
 from urllib.parse import urlparse
 
@@ -13,6 +14,7 @@ from razin.config import load_config
 from razin.constants.ai_review import AI_DEFAULT_MAX_SKILLS, AI_GATE_LEVELS, AI_VERDICT_RANK
 from razin.model.ai_review import AiReviewResult
 from razin.reporting.ai_review import write_ai_review_reports
+from razin.reporting.ai_sarif import append_ai_review_run
 from razin.types.ai_review import AiGateLevel
 
 
@@ -66,7 +68,7 @@ def validate_ai_review_arguments(args: argparse.Namespace, *, quiet_mode: bool) 
     return None
 
 
-def run_ai_review(args: argparse.Namespace) -> AiReviewResult:
+def run_ai_review(args: argparse.Namespace, *, output_formats: Collection[str]) -> AiReviewResult:
     """Review the scanned workspace and write the reports when an output directory is set."""
     spec = PROVIDERS[args.ai_review]
     root = args.root.resolve()
@@ -88,6 +90,8 @@ def run_ai_review(args: argparse.Namespace) -> AiReviewResult:
     )
     if output is not None:
         write_ai_review_reports(output, result)
+        if "sarif" in output_formats:
+            append_ai_review_run(output, root, result)
     return result
 
 

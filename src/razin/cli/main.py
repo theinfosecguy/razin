@@ -411,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.ai_review is not None and not result.is_empty:
         try:
-            ai_result = run_ai_review(args)
+            ai_result = run_ai_review(args, output_formats=output_formats)
         except ConfigError as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2
