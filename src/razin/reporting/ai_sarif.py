@@ -22,6 +22,7 @@ from razin.constants.ai_review import (
 from razin.constants.reporting import SARIF_FINDINGS_FILENAME, SARIF_TEMP_PREFIX, SARIF_TEMP_SUFFIX
 from razin.io import write_text_atomic
 from razin.model.ai_review import AiAssessment, AiConcern, AiReviewResult, AiSkillReview
+from razin.reporting.sarif_writer import sarif_message_text
 
 
 def append_ai_review_run(out_root: Path, workspace_root: Path, result: AiReviewResult) -> None:
@@ -83,7 +84,7 @@ def _concern_result(
     return {
         "ruleId": rule_id,
         "level": "note" if is_benign else AI_SARIF_LEVELS[concern.severity],
-        "message": {"text": _plain_message(message)},
+        "message": {"text": sarif_message_text(message)},
         "locations": [
             _location(
                 skill_file.parent / concern.path,
@@ -107,7 +108,9 @@ def _incomplete_result(skill_file: Path, review: AiSkillReview) -> dict[str, Any
     return {
         "ruleId": AI_SARIF_INCOMPLETE_RULE_ID,
         "level": "note",
-        "message": {"text": _plain_message(AI_SARIF_INCOMPLETE_MESSAGE.format(status=review.status, reason=reason))},
+        "message": {
+            "text": sarif_message_text(AI_SARIF_INCOMPLETE_MESSAGE.format(status=review.status, reason=reason))
+        },
         "locations": [_location(skill_file, {"startLine": 1})],
         "partialFingerprints": {"aiConcernId": _fingerprint(review.path, AI_SARIF_INCOMPLETE_RULE_ID)},
         "properties": {"skill": review.skill, **_review_properties(review)},
@@ -147,15 +150,6 @@ def _rule(rule_id: str) -> dict[str, Any]:
 def _location(path: Path, region: dict[str, object]) -> dict[str, Any]:
     """Return a location with the same path format as the deterministic findings."""
     return {"physicalLocation": {"artifactLocation": {"uri": str(path)}, "region": region}}
-
-
-def _plain_message(text: str) -> str:
-    """Return text that SARIF viewers show as it is.
-
-    The model can repeat text from a hostile skill, so links are broken up.
-    SARIF reads ``{0}`` as a placeholder, so literal braces are doubled.
-    """
-    return text.replace("](", "] (").replace("{", "{{").replace("}", "}}")
 
 
 def _fingerprint(*parts: str) -> str:

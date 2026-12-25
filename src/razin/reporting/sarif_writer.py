@@ -22,12 +22,21 @@ from razin.model import Finding
 from razin.types import RuleDisableSource, Severity
 
 
+def sarif_message_text(text: str) -> str:
+    """Return text that SARIF viewers show as it is.
+
+    Messages can repeat text from a hostile skill, so links are broken up.
+    SARIF reads ``{0}`` as a placeholder, so literal braces are doubled.
+    """
+    return text.replace("](", "] (").replace("{", "{{").replace("}", "}}")
+
+
 def _build_sarif_result(finding: Finding) -> dict[str, Any]:
     """Map a single Finding to a SARIF result object."""
     result: dict[str, Any] = {
         "ruleId": finding.rule_id,
         "level": SARIF_SEVERITY_MAP.get(finding.severity, "note"),
-        "message": {"text": finding.description},
+        "message": {"text": sarif_message_text(finding.description)},
         "locations": [
             {
                 "physicalLocation": {

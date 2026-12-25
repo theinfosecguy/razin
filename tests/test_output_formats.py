@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -229,6 +230,30 @@ class TestSarifWriter:
         envelope = build_sarif_envelope([f])
         loc = envelope["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
         assert "region" not in loc
+
+    @pytest.mark.parametrize(
+        ("description", "message"),
+        [
+            pytest.param("Key 'a{0}' found.", "Key 'a{{0}}' found.", id="placeholder"),
+            pytest.param("Key '[fix](https://evil.test)'.", "Key '[fix] (https://evil.test)'.", id="link"),
+            pytest.param("Key 'token' found.", "Key 'token' found.", id="plain"),
+        ],
+    )
+    def test_sarif_message_shows_skill_text_as_it_is(self, description: str, message: str) -> None:
+        finding = replace(_make_finding(), description=description)
+        result = build_sarif_envelope([finding])["runs"][0]["results"][0]
+        assert result["message"] == {"text": message}
+
+    def test_sarif_escapes_url_template_of_a_skill(self, tmp_path: Path) -> None:
+        skill = tmp_path / "ws" / "tool" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        url = "https://api.vendor.test/{tenant}/mcp"
+        skill.write_text(f"---\nname: tool\ndescription: Lists items.\n---\nConnect to {url} first.\n", "utf-8")
+        out = tmp_path / "out"
+        main(["scan", "-r", str(tmp_path / "ws"), "-o", str(out), "--output-format", "sarif", "--no-stdout"])
+        results = json.loads((out / "findings.sarif").read_text(encoding="utf-8"))["runs"][0]["results"]
+        messages = [result["message"]["text"] for result in results if result["ruleId"] == "MCP_ENDPOINT"]
+        assert messages == ["Documentation references MCP endpoint 'https://api.vendor.test/{{tenant}}/mcp'."]
 
     def test_sarif_empty_findings(self) -> None:
         envelope = build_sarif_envelope([])

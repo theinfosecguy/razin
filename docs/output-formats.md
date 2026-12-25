@@ -83,6 +83,7 @@ SARIF details:
   - optional `filter`
   - optional `ruleOverrides`
   - optional `rules_executed`, `rules_disabled`, `disable_sources`
+- In message texts, literal braces are doubled (`{{0}}`), as SARIF requires, and links are broken up
 
 ### AI review in SARIF
 
