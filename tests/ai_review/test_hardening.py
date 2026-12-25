@@ -69,8 +69,8 @@ def test_reports_of_skipped_skills_are_not_sent(tmp_path: Path, provider: FakePr
     """Reports for a linked skill file are Razin output, not package content."""
     skill = write_skill(tmp_path, "main")
     package = skill.parent
-    (package / "linked").mkdir()
-    (package / "linked" / "SKILL.md").symlink_to(skill)
+    (tmp_path / "linked").mkdir()
+    (tmp_path / "linked" / "SKILL.md").symlink_to(skill)
     scan_workspace(root=tmp_path, out=package, no_cache=True)
     assert (package / "linked" / "findings.json").is_file()
 
