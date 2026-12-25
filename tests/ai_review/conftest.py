@@ -29,6 +29,7 @@ class Reply:
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
     trickle: str | None = None
+    raw: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,9 @@ class FakeProvider:
                 body = self.rfile.read(int(self.headers["content-length"]))
                 request = ReceivedRequest({k.lower(): v for k, v in self.headers.items()}, json.loads(body))
                 reply = provider.next_reply(request)
+                if reply.raw is not None:
+                    self.wfile.write(reply.raw)
+                    return
                 if reply.trickle is not None:
                     self.send_slowly(reply)
                     return

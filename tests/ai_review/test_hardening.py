@@ -22,7 +22,7 @@ from razin.ai_review.response import parse_assessment
 from razin.ai_review.transport import post_json
 from razin.cli.main import main
 from razin.config import RazinConfig
-from razin.constants.ai_review import AI_MAX_CHECKED_CONCERNS, AI_MAX_FILE_CHARS
+from razin.constants.ai_review import AI_ERROR_DETAIL_MAX_LENGTH, AI_MAX_CHECKED_CONCERNS, AI_MAX_FILE_CHARS
 from razin.exceptions import AiReviewError
 from razin.model.ai_review import AiProviderSpec, BundledFile, SkillBundle, TokenUsage
 from razin.reporting.quiet_writer import write_quiet_output
@@ -345,7 +345,7 @@ class _StallingServer:
             self.connected.release()
             for byte in self._reply:
                 client.sendall(bytes([byte]))
-                time.sleep(0.03)
+                time.sleep(0.03 if len(self._reply) > 100 else 0)
             while client.recv(4096):
                 pass
         self.closed.release()
@@ -422,6 +422,58 @@ def test_slow_name_lookup_ends_at_the_deadline(provider: FakeProvider, monkeypat
 
     assert elapsed < 0.5
     assert provider.requests == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(Reply(raw=f"BAD {API_KEY}\r\n\r\n".encode()), id="malformed-status"),
+        pytest.param(Reply(raw=f"HTTP/1.1 {API_KEY} OK\r\n\r\n".encode()), id="malformed-status-code"),
+        pytest.param(
+            Reply(raw=("x" * (AI_ERROR_DETAIL_MAX_LENGTH - 8) + API_KEY + "\r\n\r\n").encode()), id="cut-inside-key"
+        ),
+        pytest.param(claude_reply("", stop_reason=f"bad {API_KEY}"), id="stop-reason"),
+        pytest.param(
+            claude_reply("", stop_reason="refusal", stop_details={"category": API_KEY}), id="refusal-category"
+        ),
+        pytest.param(claude_reply({"verdict": "benign", "summary": API_KEY, "concerns": []}), id="summary"),
+    ],
+)
+def test_key_never_reaches_the_report_or_terminal(
+    tmp_path: Path,
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    reply: Reply,
+) -> None:
+    """A provider or proxy that repeats the key does not leak it into any output."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
+    write_skill(tmp_path / "ws")
+    provider.respond = lambda _: reply
+    output = tmp_path / "out"
+
+    main(["scan", "-r", str(tmp_path / "ws"), "--ai-review", "claude", "-o", str(output)])
+
+    written = "".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file())
+    printed = "".join(capfd.readouterr())
+    assert "ai_review.json" in {path.name for path in output.rglob("*")}
+    assert API_KEY[:8] not in written
+    assert API_KEY[:8] not in printed
+
+
+def test_rejected_proxy_connection_does_not_expose_the_key(
+    delays: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The status line of a proxy is untrusted too."""
+    server = _StallingServer(f"HTTP/1.1 407 {API_KEY}\r\n\r\n".encode())
+    monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{server.port}")
+    monkeypatch.setenv("no_proxy", "")
+
+    with pytest.raises(AiReviewError, match="connection failed: Tunnel connection failed: 407") as caught:
+        post_json("https://provider.test/v1", headers={}, payload={}, api_key=API_KEY, timeout=5)
+    server.close()
+
+    assert API_KEY[:8] not in str(caught.value)
 
 
 def _spec(name: str) -> AiProviderSpec:

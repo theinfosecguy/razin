@@ -20,6 +20,7 @@ from razin.ai_review.response import clean_text
 from razin.constants.ai_review import (
     AI_ERROR_DETAIL_MAX_LENGTH,
     AI_FATAL_STATUSES,
+    AI_HIDDEN_KEY,
     AI_MAX_REQUEST_ATTEMPTS,
     AI_MAX_RESPONSE_BYTES,
     AI_REJECTED_KEY_DETAIL,
@@ -56,7 +57,7 @@ def post_json(
 
     Connection errors, rate limits and server errors are retried with backoff.
     *timeout* covers one whole attempt. Nothing is sent once *stop* is set.
-    *api_key* is removed from every error message.
+    *api_key* is removed from every error message and from the response.
     """
     stop = stop or StopSignal()
     request = Request(
@@ -71,12 +72,13 @@ def post_json(
             response = _send(request, timeout, stop)
         except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
             if last_attempt:
-                reason = clean_text(str(getattr(exc, "reason", exc)), AI_ERROR_DETAIL_MAX_LENGTH)
+                reason = _describe_text(str(getattr(exc, "reason", exc)), api_key)
                 raise AiProviderError(f"connection failed: {reason or type(exc).__name__}") from None
             delay = _retry_delay(attempt, None)
         else:
             if response.status < 300:
-                return _parse_object(response.body)
+                # Parts of the answer are shown to the user, so it must not contain the key either.
+                return _parse_object(response.body.replace(api_key.encode(), AI_HIDDEN_KEY.encode()))
             error = _describe_http_error(response, api_key)
             if last_attempt or not _should_retry(response, error):
                 raise error
@@ -165,7 +167,7 @@ def _describe_http_error(response: _Response, api_key: str) -> AiProviderError:
     detail, code = "", None
     try:
         body = json.loads(response.body)["error"]
-        detail = clean_text(str(body["message"]).replace(api_key, "***"), AI_ERROR_DETAIL_MAX_LENGTH)
+        detail = _describe_text(str(body["message"]), api_key)
         code = (body.get("details") or {}).get("error_code")
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         pass
@@ -174,6 +176,11 @@ def _describe_http_error(response: _Response, api_key: str) -> AiProviderError:
         detail = AI_REJECTED_KEY_DETAIL
     message = f"HTTP {response.status}" + (f": {detail}" if detail else "")
     return AiProviderError(message, fatal=response.status in AI_FATAL_STATUSES or code == AI_SPEND_LIMIT_ERROR_CODE)
+
+
+def _describe_text(text: str, api_key: str) -> str:
+    """Return untrusted error text for display. The key is removed first, because a cut could split it."""
+    return clean_text(text.replace(api_key, AI_HIDDEN_KEY), AI_ERROR_DETAIL_MAX_LENGTH)
 
 
 def _should_retry(response: _Response, error: AiProviderError) -> bool:

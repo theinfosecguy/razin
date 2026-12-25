@@ -42,6 +42,8 @@ AI_RETRY_BASE_SECONDS: float = 1.0
 AI_RETRY_MAX_SECONDS: float = 60.0
 AI_RETRYABLE_STATUSES: frozenset[int] = frozenset({408, 409, 429})
 AI_FATAL_STATUSES: frozenset[int] = frozenset({401, 402, 403, 404})
+# Replaces the API key in text from the provider.
+AI_HIDDEN_KEY: str = "***"
 AI_REJECTED_KEY_STATUS: int = 401
 AI_REJECTED_KEY_DETAIL: str = "the provider rejected the API key"
 AI_SPEND_LIMIT_ERROR_CODE: str = "enforced_spend_limit_reached"
